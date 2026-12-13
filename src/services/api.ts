@@ -1,4 +1,5 @@
 import type {
+  AdminActivityItem,
   AdminAuditLog,
   AdminOverview,
   DailyRewardClaim,
@@ -252,5 +253,17 @@ export const api = {
     return request<{ logs: AdminAuditLog[]; pagination: PaginationMeta }>(
       `/admin/audit-logs?${qs.toString()}`
     );
+  },
+
+  adminGetActivity: (params?: { gameType?: GameType; page?: number; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.gameType) qs.set('gameType', params.gameType);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    return request<{
+      activePlayersLast15m: number;
+      items: AdminActivityItem[];
+      pagination: PaginationMeta;
+    }>(`/admin/activity?${qs.toString()}`);
   },
 };

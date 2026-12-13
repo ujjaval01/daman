@@ -14,9 +14,26 @@ export interface User {
   totalScore: number;
   gamesPlayed: number;
   correctPredictions: number;
+  losses?: number;
+  lastPlayedAt?: string | null;
   streak: number;
   role: UserRole;
   status: UserStatus;
+  createdAt: string;
+}
+
+export interface AdminActivityItem {
+  id: string;
+  userId: string;
+  username: string;
+  email: string;
+  roundId: string;
+  gameType: GameType;
+  roundStatus: RoundStatus;
+  selectedOption: string;
+  awardedPoints: number;
+  isCorrect: boolean | null;
+  resultNumber: number | null;
   createdAt: string;
 }
 

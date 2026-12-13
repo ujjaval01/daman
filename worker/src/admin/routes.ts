@@ -140,24 +140,107 @@ export async function handleAdminRoutes(
     const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10) || 20));
     const offset = (page - 1) * limit;
 
-    const where = search ? `WHERE username LIKE ? OR email LIKE ?` : '';
+    const where = search ? `WHERE u.username LIKE ? OR u.email LIKE ?` : '';
     const binds = search ? [`%${search}%`, `%${search}%`] : [];
 
-    const countRow = await env.DB.prepare(`SELECT COUNT(*) as total FROM users ${where}`)
+    const countRow = await env.DB.prepare(`SELECT COUNT(*) as total FROM users u ${where}`)
       .bind(...binds)
       .first<{ total: number }>();
 
     const rows = await env.DB.prepare(
-      `SELECT * FROM users ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+      `SELECT u.*, MAX(gs.created_at) as last_played_at
+       FROM users u
+       LEFT JOIN game_selections gs ON gs.user_id = u.id
+       ${where}
+       GROUP BY u.id
+       ORDER BY u.created_at DESC LIMIT ? OFFSET ?`
     )
       .bind(...binds, limit, offset)
-      .all<DbUser>();
+      .all<DbUser & { last_played_at: string | null }>();
 
     const total = countRow?.total || 0;
     return jsonResponse({
       users: (rows.results || []).map((u) => ({
         ...sanitizeUser(u),
         email: u.email,
+        losses: Math.max(0, u.games_played - u.correct_predictions),
+        lastPlayedAt: u.last_played_at || null,
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  }
+
+  if (path === '/api/admin/activity' && request.method === 'GET') {
+    const gameType = url.searchParams.get('gameType') as GameType | null;
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '25', 10) || 25));
+    const offset = (page - 1) * limit;
+
+    const cutoff = new Date(Date.now() - 15 * 60_000).toISOString();
+    const activeRow = await env.DB.prepare(
+      `SELECT COUNT(DISTINCT user_id) as active_count FROM game_selections WHERE created_at >= ?`
+    )
+      .bind(cutoff)
+      .first<{ active_count: number }>();
+
+    const where = gameType ? 'WHERE gr.game_type = ?' : '';
+    const binds = gameType ? [gameType] : [];
+
+    const countRow = await env.DB.prepare(
+      `SELECT COUNT(*) as total FROM game_selections gs
+       JOIN game_rounds gr ON gr.id = gs.round_id ${where}`
+    )
+      .bind(...binds)
+      .first<{ total: number }>();
+
+    const rows = await env.DB.prepare(
+      `SELECT gs.id, gs.user_id, u.username, u.email, gs.round_id,
+              gr.game_type, gr.status as round_status, gs.selected_option,
+              gs.awarded_points, gs.is_correct, gr.result_number, gs.created_at
+       FROM game_selections gs
+       JOIN users u ON u.id = gs.user_id
+       JOIN game_rounds gr ON gr.id = gs.round_id
+       ${where}
+       ORDER BY gs.created_at DESC
+       LIMIT ? OFFSET ?`
+    )
+      .bind(...binds, limit, offset)
+      .all<{
+        id: string;
+        user_id: string;
+        username: string;
+        email: string;
+        round_id: string;
+        game_type: GameType;
+        round_status: string;
+        selected_option: string;
+        awarded_points: number;
+        is_correct: number | null;
+        result_number: number | null;
+        created_at: string;
+      }>();
+
+    const total = countRow?.total || 0;
+    return jsonResponse({
+      activePlayersLast15m: activeRow?.active_count || 0,
+      items: (rows.results || []).map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        username: r.username,
+        email: r.email,
+        roundId: r.round_id,
+        gameType: r.game_type,
+        roundStatus: r.round_status,
+        selectedOption: r.selected_option,
+        awardedPoints: r.awarded_points,
+        isCorrect: r.is_correct === null ? null : r.is_correct === 1,
+        resultNumber: r.result_number,
+        createdAt: r.created_at,
       })),
       pagination: {
         page,

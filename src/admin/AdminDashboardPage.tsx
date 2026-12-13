@@ -28,10 +28,10 @@ import { Pagination } from '../components/Pagination';
 import { ResultBall } from '../components/ResultBall';
 import { api } from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
-import type { AdminAuditLog, AdminOverview, GameRound, User } from '../types';
+import type { AdminActivityItem, AdminAuditLog, AdminOverview, GameRound, User } from '../types';
 import { formatCoins, formatDateTime } from '../utils/format';
 
-type AdminTab = 'overview' | 'users' | 'rounds' | 'config' | 'audit';
+type AdminTab = 'overview' | 'activity' | 'users' | 'rounds' | 'config' | 'audit';
 
 export function AdminDashboardPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -49,6 +49,11 @@ export function AdminDashboardPage() {
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
   const [logPage, setLogPage] = useState(1);
   const [logTotalPages, setLogTotalPages] = useState(1);
+
+  const [activity, setActivity] = useState<AdminActivityItem[]>([]);
+  const [activePlayers15m, setActivePlayers15m] = useState(0);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityTotalPages, setActivityTotalPages] = useState(1);
 
   const [configForm, setConfigForm] = useState({
     maintenanceMode: false,
@@ -92,13 +97,28 @@ export function AdminDashboardPage() {
     setLogTotalPages(res.pagination.totalPages);
   }, [logPage]);
 
+  const loadActivity = useCallback(async () => {
+    const res = await api.adminGetActivity({ page: activityPage, limit: 25 });
+    setActivity(res.items);
+    setActivePlayers15m(res.activePlayersLast15m);
+    setActivityTotalPages(res.pagination.totalPages);
+  }, [activityPage]);
+
   useEffect(() => {
     if (tab === 'overview') loadOverview();
+    if (tab === 'activity') loadActivity();
     if (tab === 'users') loadUsers();
     if (tab === 'rounds') loadRounds();
     if (tab === 'config') loadOverview();
     if (tab === 'audit') loadLogs();
-  }, [tab, loadOverview, loadUsers, loadRounds, loadLogs]);
+  }, [tab, loadOverview, loadActivity, loadUsers, loadRounds, loadLogs]);
+
+  // Auto-refresh Live Activity every 5 seconds while viewing it
+  useEffect(() => {
+    if (tab !== 'activity') return;
+    const timer = setInterval(loadActivity, 5000);
+    return () => clearInterval(timer);
+  }, [tab, loadActivity]);
 
   const handleToggleUser = async (u: User) => {
     const next = u.status === 'active' ? 'suspended' : 'active';
@@ -168,8 +188,9 @@ export function AdminDashboardPage() {
           {(
             [
               { id: 'overview', label: 'Analytics', icon: BarChart3 },
-              { id: 'users', label: 'Users', icon: Users },
-              { id: 'rounds', label: 'Rounds & Fairness', icon: Activity },
+              { id: 'activity', label: 'Live Activity', icon: Activity },
+              { id: 'users', label: 'Users & Win/Loss', icon: Users },
+              { id: 'rounds', label: 'Rounds & Fairness', icon: CheckCircle2 },
               { id: 'config', label: 'Configuration', icon: Settings2 },
               { id: 'audit', label: 'Audit Logs', icon: ClipboardList },
             ] as const
@@ -262,6 +283,80 @@ export function AdminDashboardPage() {
           </div>
         )}
 
+        {/* Live Player Activity Tab */}
+        {tab === 'activity' && (
+          <div className="space-y-4">
+            <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-xs text-slate-400">Active Players (Last 15 Mins)</p>
+                <p className="font-mono text-2xl font-extrabold text-emerald-400">
+                  {activePlayers15m} Online
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-xs font-bold text-emerald-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                Auto-refreshing every 5s
+              </span>
+            </div>
+
+            <div className="glass-card rounded-2xl p-5 space-y-4">
+              <h2 className="font-bold text-white">Who Is Playing, Winning &amp; Losing</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400">
+                      <th className="py-2.5 pr-4">Player</th>
+                      <th className="py-2.5 px-4">Game</th>
+                      <th className="py-2.5 px-4">Round</th>
+                      <th className="py-2.5 px-4">Pick</th>
+                      <th className="py-2.5 px-4">Outcome</th>
+                      <th className="py-2.5 pl-4 text-right">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {activity.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2.5 pr-4">
+                          <p className="font-bold text-white">{item.username}</p>
+                          <p className="text-[11px] text-slate-400">{item.email}</p>
+                        </td>
+                        <td className="py-2.5 px-4 capitalize text-slate-200">{item.gameType}</td>
+                        <td className="py-2.5 px-4 font-mono text-xs text-slate-300">{item.roundId}</td>
+                        <td className="py-2.5 px-4 font-bold uppercase text-amber-300">
+                          {item.selectedOption}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          {item.isCorrect === null ? (
+                            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                              Playing...
+                            </span>
+                          ) : item.isCorrect ? (
+                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                              Won +{item.awardedPoints} AC
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
+                              Lost (Result #{item.resultNumber})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 pl-4 text-right text-xs text-slate-400">
+                          {formatDateTime(item.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination
+                page={activityPage}
+                totalPages={activityTotalPages}
+                onPageChange={setActivityPage}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Users Tab */}
         {tab === 'users' && (
           <div className="glass-card rounded-2xl p-5 space-y-4">
@@ -287,47 +382,54 @@ export function AdminDashboardPage() {
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-400">
                     <th className="py-2.5 pr-4">User</th>
-                    <th className="py-2.5 px-4">Role</th>
                     <th className="py-2.5 px-4">Coins</th>
-                    <th className="py-2.5 px-4">Games</th>
+                    <th className="py-2.5 px-4">Wins</th>
+                    <th className="py-2.5 px-4">Losses</th>
+                    <th className="py-2.5 px-4">Last Played</th>
                     <th className="py-2.5 px-4">Status</th>
                     <th className="py-2.5 pl-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {users.map((u) => (
-                    <tr key={u.id}>
-                      <td className="py-3 pr-4">
-                        <p className="font-bold text-white">{u.username}</p>
-                        <p className="text-[11px] text-slate-400">{u.email}</p>
-                      </td>
-                      <td className="py-3 px-4 uppercase text-xs text-slate-300">{u.role}</td>
-                      <td className="py-3 px-4 font-mono text-amber-300">{formatCoins(u.totalScore)}</td>
-                      <td className="py-3 px-4 font-mono">{u.gamesPlayed}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                            u.status === 'active'
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-rose-500/15 text-rose-300'
-                          }`}
-                        >
-                          {u.status}
-                        </span>
-                      </td>
-                      <td className="py-3 pl-4 text-right">
-                        {u.role !== 'admin' && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleUser(u)}
-                            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  {users.map((u) => {
+                    const losses = u.losses ?? Math.max(0, u.gamesPlayed - u.correctPredictions);
+                    return (
+                      <tr key={u.id}>
+                        <td className="py-3 pr-4">
+                          <p className="font-bold text-white">{u.username}</p>
+                          <p className="text-[11px] text-slate-400">{u.email}</p>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-amber-300">{formatCoins(u.totalScore)}</td>
+                        <td className="py-3 px-4 font-mono text-emerald-400">{u.correctPredictions}</td>
+                        <td className="py-3 px-4 font-mono text-rose-400">{losses}</td>
+                        <td className="py-3 px-4 text-xs text-slate-400">
+                          {u.lastPlayedAt ? formatDateTime(u.lastPlayedAt) : 'Never'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                              u.status === 'active'
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : 'bg-rose-500/15 text-rose-300'
+                            }`}
                           >
-                            {u.status === 'active' ? 'Suspend' : 'Activate'}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                            {u.status}
+                          </span>
+                        </td>
+                        <td className="py-3 pl-4 text-right">
+                          {u.role !== 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUser(u)}
+                              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                            >
+                              {u.status === 'active' ? 'Suspend' : 'Activate'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
