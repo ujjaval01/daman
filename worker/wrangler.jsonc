@@ -41,7 +41,7 @@
       },
       "vars": {
         "ENVIRONMENT": "production",
-        "ALLOWED_ORIGIN": "https://aurexplay.pages.dev"
+        "ALLOWED_ORIGIN": "https://daman-iota.vercel.app,https://aurexplay.pages.dev"
       }
     }
   }
