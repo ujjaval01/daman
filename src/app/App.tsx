@@ -9,9 +9,17 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
+import { GamesLobbyPage } from '../features/games/lobby/GamesLobbyPage';
 import { ColourGamePage } from '../features/games/colour/ColourGamePage';
 import { BigSmallGamePage } from '../features/games/big-small/BigSmallGamePage';
 import { NumberGamePage } from '../features/games/number/NumberGamePage';
+import { LuckySpinPage } from '../features/games/lucky-spin/LuckySpinPage';
+import { ScratchCardPage } from '../features/games/scratch-card/ScratchCardPage';
+import { LuckyDrawPage } from '../features/games/lucky-draw/LuckyDrawPage';
+import { DiceGamePage } from '../features/games/dice/DiceGamePage';
+import { ReactionGamePage } from '../features/games/reaction/ReactionGamePage';
+import { MemoryMatchPage } from '../features/games/memory-match/MemoryMatchPage';
+import { NumberPuzzlePage } from '../features/games/number-puzzle/NumberPuzzlePage';
 import { HistoryPage } from '../features/history/HistoryPage';
 import { LeaderboardPage } from '../features/leaderboard/LeaderboardPage';
 import { RewardsPage } from '../features/rewards/RewardsPage';
@@ -74,6 +82,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/games"
+        element={
+          <ProtectedRoute>
+            <GamesLobbyPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/games/colour"
         element={
           <ProtectedRoute>
@@ -94,6 +110,62 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <NumberGamePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/games/lucky-spin"
+        element={
+          <ProtectedRoute>
+            <LuckySpinPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/games/scratch-card"
+        element={
+          <ProtectedRoute>
+            <ScratchCardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/games/lucky-draw"
+        element={
+          <ProtectedRoute>
+            <LuckyDrawPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/games/dice"
+        element={
+          <ProtectedRoute>
+            <DiceGamePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/games/reaction"
+        element={
+          <ProtectedRoute>
+            <ReactionGamePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/games/memory-match"
+        element={
+          <ProtectedRoute>
+            <MemoryMatchPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/games/number-puzzle"
+        element={
+          <ProtectedRoute>
+            <NumberPuzzlePage />
           </ProtectedRoute>
         }
       />

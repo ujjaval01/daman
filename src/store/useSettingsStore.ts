@@ -4,10 +4,10 @@ import { persist } from 'zustand/middleware';
 interface SettingsState {
   soundEnabled: boolean;
   notificationsEnabled: boolean;
-  theme: 'dark' | 'midnight';
+  theme: 'dark' | 'midnight' | 'light';
   toggleSound: () => void;
   toggleNotifications: () => void;
-  setTheme: (theme: 'dark' | 'midnight') => void;
+  setTheme: (theme: 'dark' | 'midnight' | 'light') => void;
 }
 
 export const useSettingsStore = create<SettingsState>()(

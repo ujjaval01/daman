@@ -173,11 +173,12 @@ export function SettingsPage() {
             </div>
             <select
               value={theme}
-              onChange={(e) => setTheme(e.target.value as 'dark' | 'midnight')}
+              onChange={(e) => setTheme(e.target.value as 'dark' | 'midnight' | 'light')}
               className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
             >
               <option value="dark">Deep Navy (Default)</option>
               <option value="midnight">Midnight Charcoal</option>
+              <option value="light">Crisp Light Mode</option>
             </select>
           </div>
         </div>

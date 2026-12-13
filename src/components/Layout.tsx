@@ -22,7 +22,7 @@ interface LayoutProps {
 
 const navItems = [
   { to: '/dashboard', label: 'Home', icon: Home },
-  { to: '/games/colour', label: 'Play', icon: Gamepad2 },
+  { to: '/games', label: 'Games', icon: Gamepad2 },
   { to: '/rewards', label: 'Rewards', icon: Gift },
   { to: '/leaderboard', label: 'Ranks', icon: Trophy },
   { to: '/history', label: 'History', icon: History },
@@ -126,7 +126,7 @@ export function Layout({ children }: LayoutProps) {
           <div className="grid grid-cols-5 gap-1">
             {[
               { to: '/dashboard', label: 'Home', icon: Home },
-              { to: '/games/colour', label: 'Games', icon: Gamepad2 },
+              { to: '/games', label: 'Games', icon: Gamepad2 },
               { to: '/rewards', label: 'Rewards', icon: Gift },
               { to: '/leaderboard', label: 'Ranks', icon: Trophy },
               { to: '/profile', label: 'Profile', icon: UserIcon },
