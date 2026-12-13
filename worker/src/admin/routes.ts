@@ -1,0 +1,347 @@
+import type { DbRound, DbUser, Env, GameType } from '../types';
+import { requireAdmin, sanitizeUser } from '../middleware/auth';
+import { getEngineConfig, serializeRound } from '../rounds/engine';
+import { hashPassword, timingSafeEqual } from '../utils/crypto';
+import { nowIso } from '../utils/date';
+import { errorResponse, jsonResponse } from '../utils/http';
+
+async function logAdminAction(
+  db: D1Database,
+  adminId: string,
+  action: string,
+  targetId: string | null,
+  details: Record<string, unknown> | null
+) {
+  await db
+    .prepare(
+      `INSERT INTO admin_audit_logs (id, admin_id, action, target_id, details, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      crypto.randomUUID(),
+      adminId,
+      action,
+      targetId,
+      details ? JSON.stringify(details) : null,
+      nowIso()
+    )
+    .run();
+}
+
+export async function handleAdminRoutes(
+  request: Request,
+  env: Env,
+  path: string,
+  url: URL
+): Promise<Response | null> {
+  // Secure one-time admin bootstrap endpoint (requires ADMIN_SEED_SECRET)
+  if (path === '/api/admin/seed' && request.method === 'POST') {
+    const provided = request.headers.get('X-Admin-Seed-Secret') || '';
+    const expected = env.ADMIN_SEED_SECRET || '';
+    if (!expected || !timingSafeEqual(provided, expected)) {
+      return errorResponse('Forbidden', 403);
+    }
+
+    const body = await request.json().catch(() => null) as {
+      email?: string;
+      username?: string;
+      password?: string;
+    } | null;
+
+    const email = body?.email?.trim().toLowerCase() || '';
+    const username = body?.username?.trim() || 'AurexAdmin';
+    const password = body?.password || '';
+
+    if (!email || password.length < 10) {
+      return errorResponse('Valid email and password (min 10 chars) required.', 400);
+    }
+
+    const existingAdmin = await env.DB.prepare(
+      `SELECT id FROM users WHERE role = 'admin' LIMIT 1`
+    ).first<{ id: string }>();
+
+    if (existingAdmin) {
+      return errorResponse('An admin account already exists.', 409);
+    }
+
+    const adminId = crypto.randomUUID();
+    const passwordHash = await hashPassword(password);
+    await env.DB.prepare(
+      `INSERT INTO users (id, email, password_hash, username, avatar, total_score, role, status, created_at)
+       VALUES (?, ?, ?, ?, 'obsidian-star', 0, 'admin', 'active', ?)`
+    )
+      .bind(adminId, email, passwordHash, username, nowIso())
+      .run();
+
+    await logAdminAction(env.DB, adminId, 'ADMIN_BOOTSTRAP', adminId, { email });
+    return jsonResponse({ ok: true, adminId }, 201);
+  }
+
+  if (!path.startsWith('/api/admin/')) return null;
+
+  const auth = await requireAdmin(request, env);
+  if ('error' in auth) return auth.error;
+  const admin = auth.user;
+
+  if (path === '/api/admin/overview' && request.method === 'GET') {
+    const [userStats, gameStats, cfg, activityRows] = await Promise.all([
+      env.DB.prepare(
+        `SELECT COUNT(*) as total_users,
+                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_users,
+                COALESCE(SUM(games_played), 0) as total_games,
+                COALESCE(SUM(correct_predictions), 0) as total_correct
+         FROM users`
+      ).first<{
+        total_users: number;
+        active_users: number;
+        total_games: number;
+        total_correct: number;
+      }>(),
+      env.DB.prepare(`SELECT COUNT(*) as total_rounds FROM game_rounds WHERE status = 'finalized'`).first<{
+        total_rounds: number;
+      }>(),
+      getEngineConfig(env.DB),
+      env.DB.prepare(
+        `SELECT substr(created_at, 1, 10) as date,
+                COUNT(*) as games,
+                SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) as correct
+         FROM game_selections
+         GROUP BY substr(created_at, 1, 10)
+         ORDER BY date DESC
+         LIMIT 7`
+      ).all<{ date: string; games: number; correct: number }>(),
+    ]);
+
+    const totalGames = userStats?.total_games || 0;
+    const totalCorrect = userStats?.total_correct || 0;
+
+    return jsonResponse({
+      overview: {
+        totalUsers: userStats?.total_users || 0,
+        activeUsers: userStats?.active_users || 0,
+        totalGamesPlayed: totalGames,
+        totalCorrectPredictions: totalCorrect,
+        totalFinalizedRounds: gameStats?.total_rounds || 0,
+        accuracyRate: totalGames > 0 ? Math.round((totalCorrect / totalGames) * 100) : 0,
+        maintenanceMode: cfg.maintenanceMode,
+        roundsPaused: cfg.roundsPaused,
+        dailyRewardPoints: cfg.dailyRewardPoints,
+        rewardPointsPerWin: cfg.rewardPointsPerWin,
+        roundDurationSec: cfg.roundDurationSec,
+        selectionWindowSec: cfg.selectionWindowSec,
+        recentActivity: (activityRows.results || []).reverse(),
+      },
+    });
+  }
+
+  if (path === '/api/admin/users' && request.method === 'GET') {
+    const search = url.searchParams.get('search')?.trim() || '';
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10) || 20));
+    const offset = (page - 1) * limit;
+
+    const where = search ? `WHERE username LIKE ? OR email LIKE ?` : '';
+    const binds = search ? [`%${search}%`, `%${search}%`] : [];
+
+    const countRow = await env.DB.prepare(`SELECT COUNT(*) as total FROM users ${where}`)
+      .bind(...binds)
+      .first<{ total: number }>();
+
+    const rows = await env.DB.prepare(
+      `SELECT * FROM users ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+    )
+      .bind(...binds, limit, offset)
+      .all<DbUser>();
+
+    const total = countRow?.total || 0;
+    return jsonResponse({
+      users: (rows.results || []).map((u) => ({
+        ...sanitizeUser(u),
+        email: u.email,
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  }
+
+  if (path === '/api/admin/users/status' && request.method === 'POST') {
+    const body = await request.json().catch(() => null) as {
+      userId?: string;
+      status?: 'active' | 'suspended';
+    } | null;
+
+    const userId = body?.userId || '';
+    const status = body?.status;
+
+    if (!userId || (status !== 'active' && status !== 'suspended')) {
+      return errorResponse('Valid userId and status (active | suspended) required.', 400);
+    }
+    if (userId === admin.id) {
+      return errorResponse('You cannot suspend your own admin account.', 400);
+    }
+
+    await env.DB.prepare('UPDATE users SET status = ? WHERE id = ?').bind(status, userId).run();
+    const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
+      .bind(userId)
+      .first<DbUser>();
+
+    if (!updated) return errorResponse('User not found.', 404);
+
+    await logAdminAction(env.DB, admin.id, `USER_STATUS_${status.toUpperCase()}`, userId, {
+      username: updated.username,
+    });
+
+    return jsonResponse({ user: { ...sanitizeUser(updated), email: updated.email } });
+  }
+
+  if (path === '/api/admin/rounds' && request.method === 'GET') {
+    const gameType = url.searchParams.get('gameType') as GameType | null;
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10) || 20));
+    const offset = (page - 1) * limit;
+
+    const where = gameType ? 'WHERE game_type = ?' : '';
+    const binds = gameType ? [gameType] : [];
+
+    const countRow = await env.DB.prepare(`SELECT COUNT(*) as total FROM game_rounds ${where}`)
+      .bind(...binds)
+      .first<{ total: number }>();
+
+    const rows = await env.DB.prepare(
+      `SELECT * FROM game_rounds ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+    )
+      .bind(...binds, limit, offset)
+      .all<DbRound>();
+
+    const total = countRow?.total || 0;
+    return jsonResponse({
+      rounds: (rows.results || []).map(serializeRound),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  }
+
+  if (path === '/api/admin/rounds/pause' && request.method === 'POST') {
+    const ts = nowIso();
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE app_config SET value = 'true', updated_at = ? WHERE key = 'rounds_paused'`).bind(ts),
+      env.DB.prepare(`UPDATE game_rounds SET status = 'paused' WHERE status = 'open'`),
+    ]);
+    await logAdminAction(env.DB, admin.id, 'ROUNDS_PAUSED', null, null);
+    return jsonResponse({ paused: true });
+  }
+
+  if (path === '/api/admin/rounds/resume' && request.method === 'POST') {
+    const ts = nowIso();
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE app_config SET value = 'false', updated_at = ? WHERE key = 'rounds_paused'`).bind(ts),
+      env.DB.prepare(`UPDATE game_rounds SET status = 'open' WHERE status = 'paused'`),
+    ]);
+    await logAdminAction(env.DB, admin.id, 'ROUNDS_RESUMED', null, null);
+    return jsonResponse({ paused: false });
+  }
+
+  if (path === '/api/admin/config/update' && request.method === 'POST') {
+    const body = await request.json().catch(() => null) as {
+      maintenanceMode?: boolean;
+      dailyRewardPoints?: number;
+      rewardPointsPerWin?: number;
+      roundDurationSec?: number;
+      selectionWindowSec?: number;
+    } | null;
+
+    if (!body) return errorResponse('Invalid config payload.', 400);
+
+    const ts = nowIso();
+    const updates: Array<[string, string]> = [];
+
+    if (typeof body.maintenanceMode === 'boolean') {
+      updates.push(['maintenance_mode', String(body.maintenanceMode)]);
+    }
+    if (typeof body.dailyRewardPoints === 'number' && body.dailyRewardPoints >= 1 && body.dailyRewardPoints <= 1000) {
+      updates.push(['daily_reward_points', String(Math.floor(body.dailyRewardPoints))]);
+    }
+    if (typeof body.rewardPointsPerWin === 'number' && body.rewardPointsPerWin >= 1 && body.rewardPointsPerWin <= 500) {
+      updates.push(['reward_points_per_win', String(Math.floor(body.rewardPointsPerWin))]);
+    }
+    if (typeof body.roundDurationSec === 'number' && body.roundDurationSec >= 20 && body.roundDurationSec <= 600) {
+      updates.push(['round_duration_sec', String(Math.floor(body.roundDurationSec))]);
+    }
+    if (typeof body.selectionWindowSec === 'number' && body.selectionWindowSec >= 10 && body.selectionWindowSec <= 580) {
+      updates.push(['selection_window_sec', String(Math.floor(body.selectionWindowSec))]);
+    }
+
+    if (updates.length === 0) {
+      return errorResponse('No valid configuration fields provided.', 400);
+    }
+
+    await env.DB.batch(
+      updates.map(([k, v]) =>
+        env.DB.prepare(
+          `INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+        ).bind(k, v, ts)
+      )
+    );
+
+    await logAdminAction(env.DB, admin.id, 'CONFIG_UPDATED', null, body);
+    return jsonResponse({ ok: true });
+  }
+
+  if (path === '/api/admin/audit-logs' && request.method === 'GET') {
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '25', 10) || 25));
+    const offset = (page - 1) * limit;
+
+    const countRow = await env.DB.prepare('SELECT COUNT(*) as total FROM admin_audit_logs').first<{
+      total: number;
+    }>();
+
+    const rows = await env.DB.prepare(
+      `SELECT l.*, u.username as admin_username
+       FROM admin_audit_logs l
+       LEFT JOIN users u ON u.id = l.admin_id
+       ORDER BY l.created_at DESC
+       LIMIT ? OFFSET ?`
+    )
+      .bind(limit, offset)
+      .all<{
+        id: string;
+        admin_id: string;
+        admin_username: string | null;
+        action: string;
+        target_id: string | null;
+        details: string | null;
+        created_at: string;
+      }>();
+
+    const total = countRow?.total || 0;
+    return jsonResponse({
+      logs: (rows.results || []).map((r) => ({
+        id: r.id,
+        adminId: r.admin_id,
+        adminUsername: r.admin_username || 'Admin',
+        action: r.action,
+        targetId: r.target_id,
+        details: r.details,
+        createdAt: r.created_at,
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  }
+
+  return null;
+}

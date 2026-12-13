@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 48" fill="none">
+  <defs>
+    <linearGradient id="logoGold" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="logoSpec" x1="12" y1="12" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F43F5E"/>
+      <stop offset="50%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <polygon points="24,4 42,14 42,34 24,44 6,34 6,14" fill="#131C31" stroke="url(#logoGold)" stroke-width="2.2" stroke-linejoin="round"/>
+  <polygon points="24,11 36,18 36,30 24,37 12,30 12,18" fill="url(#logoSpec)" fill-opacity="0.25" stroke="url(#logoSpec)" stroke-width="1.4" stroke-linejoin="round"/>
+  <circle cx="24" cy="24" r="4.5" fill="url(#logoGold)"/>
+  <text x="54" y="31" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-weight="800" font-size="22" fill="#F8FAFC" letter-spacing="-0.02em">Aurex<tspan fill="#FBBF24">Play</tspan></text>
+</svg>

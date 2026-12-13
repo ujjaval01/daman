@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="appBg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16223B"/>
+      <stop offset="100%" stop-color="#080D1A"/>
+    </linearGradient>
+    <linearGradient id="appGold" x1="28" y1="20" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="45%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+    <linearGradient id="appSpectrum" x1="34" y1="34" x2="94" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EF4444"/>
+      <stop offset="50%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#appBg)"/>
+  <rect x="3" y="3" width="122" height="122" rx="25" stroke="url(#appGold)" stroke-opacity="0.4" stroke-width="2"/>
+  <polygon points="64,18 104,41 104,87 64,110 24,87 24,41" fill="none" stroke="url(#appGold)" stroke-width="4.5" stroke-linejoin="round"/>
+  <polygon points="64,31 92,47 92,81 64,97 36,81 36,47" fill="url(#appSpectrum)" fill-opacity="0.22" stroke="url(#appSpectrum)" stroke-width="2.5" stroke-linejoin="round"/>
+  <circle cx="64" cy="64" r="12" fill="url(#appGold)"/>
+  <circle cx="64" cy="64" r="5" fill="#080D1A"/>
+</svg>

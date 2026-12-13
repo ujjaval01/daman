@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.wrangler/
+worker/.wrangler/
+worker/.dev.vars
+.env
+.env.local
+.env.production
+*.tsbuildinfo
+.DS_Store
+
+# Android / Gradle build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+

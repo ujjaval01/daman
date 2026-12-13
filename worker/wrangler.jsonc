@@ -1,0 +1,48 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aurexplay-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-02-14",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chromix-db",
+      "database_id": "c4151a0d-67ea-4c9b-9486-4274ef140f57",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "vars": {
+    "ENVIRONMENT": "development",
+    "ALLOWED_ORIGIN": "http://localhost:5173"
+  },
+  "env": {
+    "production": {
+      "name": "aurexplay-api",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "chromix-db",
+          "database_id": "c4151a0d-67ea-4c9b-9486-4274ef140f57",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "* * * * *"
+        ]
+      },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "ALLOWED_ORIGIN": "https://aurexplay.pages.dev"
+      }
+    }
+  }
+}
