@@ -11,7 +11,10 @@ export interface LobbyGameItem {
   description: string;
   category: Exclude<GameCategory, 'All Games'>;
   route: string;
+  thumbnail: string;
   badge?: 'Popular' | 'New' | 'Live';
+  featured?: boolean;
+  popular?: boolean;
   accent: string;
   highScoreLabel?: string;
 }

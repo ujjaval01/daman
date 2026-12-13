@@ -1,21 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Brain,
-  Dices,
-  Disc3,
-  Flame,
-  Gamepad2,
-  Grid3X3,
-  Hash,
-  Info,
-  Palette,
-  Scale,
-  Search,
-  Sparkles,
-  Ticket,
-  Zap,
-} from 'lucide-react';
+import { Flame, Info, Search, Sparkles, Star } from 'lucide-react';
 import { Layout } from '../../../components/Layout';
 import { GameBalanceCard } from '../../../components/games/GameBalanceCard';
 import { GameCard } from '../../../components/games/GameCard';
@@ -42,26 +26,11 @@ export const ALL_LOBBY_GAMES: LobbyGameItem[] = [
     description: 'Predict Red, Green, or Violet in 60-second server-synced rounds.',
     category: 'Prediction Games',
     route: '/games/colour',
+    thumbnail: '/assets/games/colour-prediction.webp',
     badge: 'Live',
-    accent: 'from-rose-500/20 via-violet-500/15 to-emerald-500/20 border-violet-500/30',
-  },
-  {
-    id: 'big-small',
-    title: 'Big / Small Arena',
-    description: 'Call Small (0–4) or Big (5–9) before the selection window locks.',
-    category: 'Prediction Games',
-    route: '/games/big-small',
-    badge: 'Popular',
-    accent: 'from-sky-500/20 to-amber-500/15 border-sky-500/30',
-  },
-  {
-    id: 'number',
-    title: 'Number Prediction',
-    description: 'Pinpoint the exact winning digit from 0 through 9.',
-    category: 'Prediction Games',
-    route: '/games/number',
-    badge: 'Live',
-    accent: 'from-emerald-500/20 to-teal-500/15 border-emerald-500/30',
+    featured: true,
+    popular: true,
+    accent: '',
   },
   {
     id: 'lucky-spin',
@@ -69,26 +38,11 @@ export const ALL_LOBBY_GAMES: LobbyGameItem[] = [
     description: 'Spin the 8-segment prize wheel for free daily entertainment drops.',
     category: 'Lucky Games',
     route: '/games/lucky-spin',
+    thumbnail: '/assets/games/lucky-spin.webp',
     badge: 'New',
-    accent: 'from-amber-500/20 via-rose-500/15 to-violet-500/20 border-amber-500/30',
-  },
-  {
-    id: 'scratch-card',
-    title: 'Scratch Card',
-    description: 'Scratch the metallic foil surface with touch or mouse to reveal symbols.',
-    category: 'Lucky Games',
-    route: '/games/scratch-card',
-    badge: 'New',
-    accent: 'from-emerald-500/20 to-amber-500/15 border-emerald-500/30',
-  },
-  {
-    id: 'lucky-draw',
-    title: 'Free Lucky Draw',
-    description: 'Claim a free digital ticket and join the hourly entertainment draw.',
-    category: 'Lucky Games',
-    route: '/games/lucky-draw',
-    badge: 'New',
-    accent: 'from-violet-500/20 to-fuchsia-500/15 border-violet-500/30',
+    featured: true,
+    popular: true,
+    accent: '',
   },
   {
     id: 'dice',
@@ -96,8 +50,53 @@ export const ALL_LOBBY_GAMES: LobbyGameItem[] = [
     description: 'Predict Odd/Even and High/Low before rolling the 3D die.',
     category: 'Prediction Games',
     route: '/games/dice',
+    thumbnail: '/assets/games/dice-game.webp',
     badge: 'Popular',
-    accent: 'from-rose-500/20 to-orange-500/15 border-rose-500/30',
+    featured: true,
+    popular: true,
+    accent: '',
+  },
+  {
+    id: 'scratch-card',
+    title: 'Scratch Card',
+    description: 'Scratch the metallic foil surface with touch or mouse to reveal symbols.',
+    category: 'Lucky Games',
+    route: '/games/scratch-card',
+    thumbnail: '/assets/games/scratch-card.webp',
+    badge: 'New',
+    popular: true,
+    accent: '',
+  },
+  {
+    id: 'lucky-draw',
+    title: 'Free Lucky Draw',
+    description: 'Claim a free digital ticket and join the hourly entertainment draw.',
+    category: 'Lucky Games',
+    route: '/games/lucky-draw',
+    thumbnail: '/assets/games/lucky-draw.webp',
+    badge: 'New',
+    accent: '',
+  },
+  {
+    id: 'big-small',
+    title: 'Big / Small Arena',
+    description: 'Call Small (0–4) or Big (5–9) before the selection window locks.',
+    category: 'Prediction Games',
+    route: '/games/big-small',
+    thumbnail: '/assets/games/big-small.webp',
+    badge: 'Popular',
+    popular: true,
+    accent: '',
+  },
+  {
+    id: 'number',
+    title: 'Number Prediction',
+    description: 'Pinpoint the exact winning digit from 0 through 9.',
+    category: 'Prediction Games',
+    route: '/games/number',
+    thumbnail: '/assets/games/number-prediction.webp',
+    badge: 'Live',
+    accent: '',
   },
   {
     id: 'reaction',
@@ -105,8 +104,9 @@ export const ALL_LOBBY_GAMES: LobbyGameItem[] = [
     description: 'Test your reflexes in milliseconds with precision timing.',
     category: 'Skill Games',
     route: '/games/reaction',
+    thumbnail: '/assets/games/reaction-challenge.webp',
     badge: 'New',
-    accent: 'from-cyan-500/20 to-blue-500/15 border-cyan-500/30',
+    accent: '',
   },
   {
     id: 'memory-match',
@@ -114,8 +114,9 @@ export const ALL_LOBBY_GAMES: LobbyGameItem[] = [
     description: 'Flip cards and match pairs across Easy, Medium, and Hard grids.',
     category: 'Puzzle Games',
     route: '/games/memory-match',
+    thumbnail: '/assets/games/memory-match.webp',
     badge: 'New',
-    accent: 'from-indigo-500/20 to-violet-500/15 border-indigo-500/30',
+    accent: '',
   },
   {
     id: 'number-puzzle',
@@ -123,38 +124,11 @@ export const ALL_LOBBY_GAMES: LobbyGameItem[] = [
     description: 'Slide numbered tiles into order on solvable 3×3 or 4×4 boards.',
     category: 'Puzzle Games',
     route: '/games/number-puzzle',
+    thumbnail: '/assets/games/number-puzzle.webp',
     badge: 'New',
-    accent: 'from-teal-500/20 to-emerald-500/15 border-teal-500/30',
+    accent: '',
   },
 ];
-
-function getGameIcon(id: string) {
-  const cls = 'h-5 w-5 text-amber-400';
-  switch (id) {
-    case 'colour':
-      return <Palette className={cls} />;
-    case 'big-small':
-      return <Scale className={cls} />;
-    case 'number':
-      return <Hash className={cls} />;
-    case 'lucky-spin':
-      return <Disc3 className={cls} />;
-    case 'scratch-card':
-      return <Sparkles className={cls} />;
-    case 'lucky-draw':
-      return <Ticket className={cls} />;
-    case 'dice':
-      return <Dices className={cls} />;
-    case 'reaction':
-      return <Zap className={cls} />;
-    case 'memory-match':
-      return <Brain className={cls} />;
-    case 'number-puzzle':
-      return <Grid3X3 className={cls} />;
-    default:
-      return <Gamepad2 className={cls} />;
-  }
-}
 
 export function GamesLobbyPage() {
   const user = useAuthStore((s) => s.user);
@@ -172,7 +146,7 @@ export function GamesLobbyPage() {
   });
 
   const handlePlay = (gameId: string) => {
-    const next = [gameId, ...recentIds.filter((id) => id !== gameId)].slice(0, 4);
+    const next = [gameId, ...recentIds.filter((id) => id !== gameId)].slice(0, 5);
     setRecentIds(next);
     try {
       localStorage.setItem(RECENT_KEY, JSON.stringify(next));
@@ -188,12 +162,25 @@ export function GamesLobbyPage() {
       const searchOk =
         !q ||
         g.title.toLowerCase().includes(q) ||
-        g.description.toLowerCase().includes(q) ||
         g.category.toLowerCase().includes(q);
       return catOk && searchOk;
     });
   }, [category, search]);
 
+  const featuredGames = useMemo(() => ALL_LOBBY_GAMES.filter((g) => g.featured), []);
+  const popularGames = useMemo(() => ALL_LOBBY_GAMES.filter((g) => g.popular), []);
+  const luckyGames = useMemo(
+    () => ALL_LOBBY_GAMES.filter((g) => g.category === 'Lucky Games'),
+    []
+  );
+  const skillGames = useMemo(
+    () => ALL_LOBBY_GAMES.filter((g) => g.category === 'Skill Games'),
+    []
+  );
+  const puzzleGames = useMemo(
+    () => ALL_LOBBY_GAMES.filter((g) => g.category === 'Puzzle Games'),
+    []
+  );
   const recentGames = useMemo(
     () =>
       recentIds
@@ -202,9 +189,12 @@ export function GamesLobbyPage() {
     [recentIds]
   );
 
+  const showSectionedLobby = category === 'All Games' && search.trim() === '';
+  const standardGridClass = 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4';
+
   return (
     <Layout>
-      <div className="space-y-6">
+      <div className="space-y-7">
         {/* Heading & Rules */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -219,60 +209,14 @@ export function GamesLobbyPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-amber-400/50 cursor-pointer"
           >
             <Info className="h-4 w-4 text-amber-400" />
-            Platform Rules
+            Rules
           </button>
         </div>
 
         {/* Balance Card */}
         {user && <GameBalanceCard balance={user.totalScore} />}
 
-        {/* Featured Spotlight */}
-        <section className="rounded-3xl border border-amber-400/30 bg-gradient-to-r from-rose-600/20 via-[#171E34] to-amber-500/20 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-0.5 text-[11px] font-bold text-amber-300">
-              <Flame className="h-3.5 w-3.5" />
-              Featured Arena
-            </span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-white">
-              Lucky Spin &amp; WinGo Prediction
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-xl">
-              Try all 7 new skill, puzzle, and lucky games alongside live 60-second prediction rounds —
-              100% free virtual coins with zero wagering.
-            </p>
-          </div>
-          <Link
-            to="/games/lucky-spin"
-            onClick={() => handlePlay('lucky-spin')}
-            className="shrink-0 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 px-6 py-3 text-sm font-extrabold text-slate-950 shadow-lg hover:brightness-110 transition-all"
-          >
-            <Disc3 className="h-4 w-4" />
-            Try Lucky Spin
-          </Link>
-        </section>
-
-        {/* Recently Played */}
-        {recentGames.length > 0 && (
-          <section className="space-y-2.5">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
-              Recently Played
-            </h2>
-            <div className="flex flex-wrap gap-2.5">
-              {recentGames.map((g) => (
-                <Link
-                  key={g.id}
-                  to={g.route}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/75 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-amber-400/50 transition-colors"
-                >
-                  {getGameIcon(g.id)}
-                  <span>{g.title}</span>
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Search & Category Filter */}
+        {/* Search & Category Tabs */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {CATEGORIES.map((cat) => (
@@ -303,16 +247,118 @@ export function GamesLobbyPage() {
           </div>
         </div>
 
-        {/* Games Grid */}
-        {filtered.length === 0 ? (
+        {showSectionedLobby ? (
+          <div className="space-y-8">
+            {/* Featured Games (Larger Artwork Cards) */}
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Star className="h-4 w-4 text-amber-400" />
+                <h2 className="text-lg font-extrabold text-white">Featured Games</h2>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {featuredGames.map((game) => (
+                  <GameCard
+                    key={game.id}
+                    game={game}
+                    featured
+                    highScore={highScores[game.id]}
+                    onPlay={handlePlay}
+                  />
+                ))}
+              </div>
+            </section>
+
+            {/* Recently Played */}
+            {recentGames.length > 0 && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-extrabold text-white">Recently Played</h2>
+                <div className={standardGridClass}>
+                  {recentGames.map((game) => (
+                    <GameCard
+                      key={`recent-${game.id}`}
+                      game={game}
+                      highScore={highScores[game.id]}
+                      onPlay={handlePlay}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Popular Games */}
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Flame className="h-4 w-4 text-rose-400" />
+                <h2 className="text-lg font-extrabold text-white">Popular Games</h2>
+              </div>
+              <div className={standardGridClass}>
+                {popularGames.map((game) => (
+                  <GameCard
+                    key={`pop-${game.id}`}
+                    game={game}
+                    highScore={highScores[game.id]}
+                    onPlay={handlePlay}
+                  />
+                ))}
+              </div>
+            </section>
+
+            {/* Lucky Games */}
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-amber-400" />
+                <h2 className="text-lg font-extrabold text-white">Lucky Games</h2>
+              </div>
+              <div className={standardGridClass}>
+                {luckyGames.map((game) => (
+                  <GameCard
+                    key={`lucky-${game.id}`}
+                    game={game}
+                    highScore={highScores[game.id]}
+                    onPlay={handlePlay}
+                  />
+                ))}
+              </div>
+            </section>
+
+            {/* Skill & Puzzle Games */}
+            <section className="space-y-3">
+              <h2 className="text-lg font-extrabold text-white">Skill &amp; Puzzle Games</h2>
+              <div className={standardGridClass}>
+                {[...skillGames, ...puzzleGames].map((game) => (
+                  <GameCard
+                    key={`sp-${game.id}`}
+                    game={game}
+                    highScore={highScores[game.id]}
+                    onPlay={handlePlay}
+                  />
+                ))}
+              </div>
+            </section>
+
+            {/* All Games */}
+            <section className="space-y-3">
+              <h2 className="text-lg font-extrabold text-white">All Games</h2>
+              <div className={standardGridClass}>
+                {ALL_LOBBY_GAMES.map((game) => (
+                  <GameCard
+                    key={`all-${game.id}`}
+                    game={game}
+                    highScore={highScores[game.id]}
+                    onPlay={handlePlay}
+                  />
+                ))}
+              </div>
+            </section>
+          </div>
+        ) : filtered.length === 0 ? (
           <GameEmptyState message="No games match your search or category filter." />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className={standardGridClass}>
             {filtered.map((game) => (
               <GameCard
                 key={game.id}
                 game={game}
-                icon={getGameIcon(game.id)}
                 highScore={highScores[game.id]}
                 onPlay={handlePlay}
               />
