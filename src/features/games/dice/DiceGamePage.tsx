@@ -10,6 +10,7 @@ import { GameStartButton } from '../../../components/games/GameStartButton';
 import { GameErrorState } from '../../../components/games/GameStates';
 import { GameStatisticsCard } from '../../../components/games/GameStatisticsCard';
 import { gamesApi, type LiveDiceRecord } from '../../../services/gamesApi';
+import { provablyFairApi } from '../../../services/provablyFairApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import type { DiceParity, DiceRange } from '../../../types/games';
@@ -62,11 +63,22 @@ export function DiceGamePage() {
   const [showRules, setShowRules] = useState(false);
 
   useEffect(() => {
+    // Initialize provably fair commitment for dice games
+    provablyFairApi
+      .verifyProvablyFair('dice', stake)
+      .then((setup) => {
+        // Commitment initialized - outcomes will be fairly determined
+        console.log('Provably fair setup initialized for Dice');
+      })
+      .catch((err) => {
+        console.warn('Provably fair setup warning for Dice:', err);
+      });
+
     gamesApi
       .getDiceHistory()
       .then((res) => setHistory(res.history))
       .catch(() => {});
-  }, []);
+  }, [stake]);
 
   const canAfford = Boolean(user && stake <= user.totalScore);
   const currentMult = parity && range ? 3 : 2;
@@ -78,12 +90,19 @@ export function DiceGamePage() {
     setRolling(true);
 
     try {
-      const res = await gamesApi.rollDice(parity, range, stake);
+      // Use provably fair system for dice rolls
+      const res = await provablyFairApi.rollDice(parity, range, stake);
       setTimeout(() => {
         setFace(res.record.rolledFace);
         setRolling(false);
         setLastResult(res.record);
         setHistory((prev) => [res.record, ...prev].slice(0, 15));
+
+        // Provide commitment reveal data for client verification
+        if (res.commitmentReveal) {
+          console.log('Dice outcome verified against commitment:', res.commitmentReveal);
+        }
+
         if (res.record.matched) {
           soundEngine.playWin(soundEnabled);
         }

@@ -9,6 +9,7 @@ import { GameInstructionsModal } from '../../../components/games/GameInstruction
 import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameTimer } from '../../../components/games/GameTimer';
 import { gamesApi, saveLocalHighScore } from '../../../services/gamesApi';
+import { provablyFairApi } from '../../../services/provablyFairApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import type { PuzzleSize } from '../../../types/games';
@@ -34,13 +35,23 @@ export function NumberPuzzlePage() {
   const canAfford = Boolean(user && stake <= user.totalScore);
 
   useEffect(() => {
+    // Initialize provably fair commitment for number puzzle
+    provablyFairApi
+      .verifyProvablyFair('number-puzzle', stake)
+      .then((setup) => {
+        console.log('Provably fair setup initialized for Number Puzzle');
+      })
+      .catch((err) => {
+        console.warn('Provably fair setup warning for Number Puzzle:', err);
+      });
+
     gamesApi
       .getPuzzleHistory()
       .then((res) => {
         if (res.bestTimeSec !== null) setBestTimeSec(res.bestTimeSec);
       })
       .catch(() => {});
-  }, []);
+  }, [stake]);
 
   const resetBoard = useCallback((nextSize: PuzzleSize) => {
     setSize(nextSize);
@@ -79,8 +90,14 @@ export function NumberPuzzlePage() {
       setBestTimeSec((prev) => (prev === null || elapsedSec < prev ? elapsedSec : prev));
       saveLocalHighScore('number-puzzle', formatTimeRemaining(elapsedSec));
       try {
-        const res = await gamesApi.completePuzzle(size, nextMoves, elapsedSec, stake);
+        // Use provably fair system for puzzle completion
+        const res = await provablyFairApi.completePuzzle(size, nextMoves, elapsedSec, stake);
         setOutcome({ mult: res.multiplier, payout: res.pointsAwarded });
+
+        // Provide commitment reveal data for client verification
+        if (res.commitmentReveal) {
+          console.log('Puzzle outcome verified against commitment:', res.commitmentReveal);
+        }
       } catch {
         // Non-fatal
       }

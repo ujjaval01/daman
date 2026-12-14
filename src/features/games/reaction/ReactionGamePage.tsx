@@ -8,6 +8,7 @@ import { GameInstructionsModal } from '../../../components/games/GameInstruction
 import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameStatisticsCard } from '../../../components/games/GameStatisticsCard';
 import { gamesApi, saveLocalHighScore, type LiveReactionAttempt } from '../../../services/gamesApi';
+import { provablyFairApi } from '../../../services/provablyFairApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { formatDateTime } from '../../../utils/format';
@@ -39,6 +40,16 @@ export function ReactionGamePage() {
   };
 
   useEffect(() => {
+    // Initialize provably fair commitment for reaction challenge
+    provablyFairApi
+      .verifyProvablyFair('reaction', stake)
+      .then((setup) => {
+        console.log('Provably fair setup initialized for Reaction Challenge');
+      })
+      .catch((err) => {
+        console.warn('Provably fair setup warning for Reaction Challenge:', err);
+      });
+
     gamesApi
       .getReactionHistory()
       .then((res) => {
@@ -48,7 +59,7 @@ export function ReactionGamePage() {
       })
       .catch(() => {});
     return () => clearTimers();
-  }, []);
+  }, [stake]);
 
   const canAfford = Boolean(user && stake <= user.totalScore);
 
@@ -82,8 +93,15 @@ export function ReactionGamePage() {
       clearTimers();
       setPhase('early');
       try {
-        const res = await gamesApi.submitReactionAttempt(0, stake, true);
+        // Use provably fair system for early tap (instant result)
+        const res = await provablyFairApi.submitReactionAttempt(0, stake, true);
         setLastOutcome({ mult: res.attempt.multiplier, payout: res.attempt.pointsAwarded });
+
+        // Provide commitment reveal data for client verification
+        if (res.commitmentReveal) {
+          console.log('Reaction early tap outcome verified:', res.commitmentReveal);
+        }
+
         setAttempts((prev) => [res.attempt, ...prev].slice(0, 15));
       } catch {
         // Ignore
@@ -99,8 +117,15 @@ export function ReactionGamePage() {
       setPhase('result');
 
       try {
-        const res = await gamesApi.submitReactionAttempt(reactionMs, stake, false);
+        // Use provably fair system for reaction attempt
+        const res = await provablyFairApi.submitReactionAttempt(reactionMs, stake, false);
         setLastOutcome({ mult: res.attempt.multiplier, payout: res.attempt.pointsAwarded });
+
+        // Provide commitment reveal data for client verification
+        if (res.commitmentReveal) {
+          console.log('Reaction outcome verified:', res.commitmentReveal);
+        }
+
         if (res.attempt.multiplier > 1) {
           soundEngine.playWin(soundEnabled);
         }

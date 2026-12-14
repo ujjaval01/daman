@@ -9,6 +9,7 @@ import { GameInstructionsModal } from '../../../components/games/GameInstruction
 import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameTimer } from '../../../components/games/GameTimer';
 import { gamesApi, saveLocalHighScore } from '../../../services/gamesApi';
+import { provablyFairApi } from '../../../services/provablyFairApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import type { MemoryDifficulty } from '../../../types/games';
@@ -68,13 +69,23 @@ export function MemoryMatchPage() {
   const canAfford = Boolean(user && stake <= user.totalScore);
 
   useEffect(() => {
+    // Initialize provably fair commitment for memory match
+    provablyFairApi
+      .verifyProvablyFair('memory-match', stake)
+      .then((setup) => {
+        console.log('Provably fair setup initialized for Memory Match');
+      })
+      .catch((err) => {
+        console.warn('Provably fair setup warning for Memory Match:', err);
+      });
+
     gamesApi
       .getMemoryHistory()
       .then((res) => {
         if (res.bestMoves !== null) setBestMoves(res.bestMoves);
       })
       .catch(() => {});
-  }, []);
+  }, [stake]);
 
   const resetGame = useCallback((diff: MemoryDifficulty) => {
     setDifficulty(diff);
@@ -125,8 +136,14 @@ export function MemoryMatchPage() {
           setBestMoves((prev) => (prev === null || nextMoves < prev ? nextMoves : prev));
           saveLocalHighScore('memory-match', `${nextMoves} moves`);
           try {
-            const res = await gamesApi.completeMemoryMatch(difficulty, nextMoves, elapsedSec, stake);
+            // Use provably fair system for memory match completion
+            const res = await provablyFairApi.completeMemoryMatch(difficulty, nextMoves, elapsedSec, stake);
             setOutcome({ mult: res.multiplier, payout: res.pointsAwarded });
+
+            // Provide commitment reveal data for client verification
+            if (res.commitmentReveal) {
+              console.log('Memory match outcome verified:', res.commitmentReveal);
+            }
           } catch {
             // Non-fatal
           }

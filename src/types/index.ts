@@ -20,6 +20,10 @@ export interface User {
   role: UserRole;
   status: UserStatus;
   createdAt: string;
+  /** Per-user client seed for provably fair commitments (FIN #7). */
+  clientSeed?: string;
+  /** Whether user is a QA/test account (FIN #8) — should be excluded from leaderboards. */
+  isQaTestAccount?: boolean;
 }
 
 export interface AdminActivityItem {

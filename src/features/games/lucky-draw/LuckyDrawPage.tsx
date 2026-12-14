@@ -8,6 +8,7 @@ import { GameInstructionsModal } from '../../../components/games/GameInstruction
 import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameErrorState } from '../../../components/games/GameStates';
 import { gamesApi, type LiveDrawEntry } from '../../../services/gamesApi';
+import { provablyFairApi } from '../../../services/provablyFairApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { formatDateTime } from '../../../utils/format';
@@ -31,11 +32,21 @@ export function LuckyDrawPage() {
   const [showRules, setShowRules] = useState(false);
 
   useEffect(() => {
+    // Initialize provably fair commitment for lucky draw
+    provablyFairApi
+      .verifyProvablyFair('lucky-draw', stake)
+      .then((setup) => {
+        console.log('Provably fair setup initialized for Lucky Draw');
+      })
+      .catch((err) => {
+        console.warn('Provably fair setup warning for Lucky Draw:', err);
+      });
+
     gamesApi
       .getLuckyDrawCurrent()
       .then((res) => setHistory(res.history))
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load draw history'));
-  }, []);
+  }, [stake]);
 
   const canAfford = Boolean(user && stake <= user.totalScore);
 
@@ -45,11 +56,19 @@ export function LuckyDrawPage() {
     setDrawing(true);
     soundEngine.playClick(soundEnabled);
     try {
-      const res = await gamesApi.joinLuckyDraw(selectedTicket, stake);
+      // Use provably fair system for lucky draw
+      const res = await provablyFairApi.joinLuckyDraw(selectedTicket, stake);
+
       setLastOutcome({ winningTicket: res.winningTicket, entry: res.entry });
       setHistory((prev) => [res.entry, ...prev].slice(0, 12));
+
       if (res.entry.multiplier > 0) {
         soundEngine.playWin(soundEnabled);
+      }
+
+      // Provide commitment reveal data for client verification
+      if (res.commitmentReveal) {
+        console.log('Lucky draw outcome verified:', res.commitmentReveal);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to run draw');

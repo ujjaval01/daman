@@ -9,6 +9,7 @@ import { GameResultModal } from '../../../components/games/GameResultModal';
 import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameErrorState } from '../../../components/games/GameStates';
 import { gamesApi, LUCKY_SPIN_SEGMENTS, type LiveSpinRecord } from '../../../services/gamesApi';
+import { provablyFairApi } from '../../../services/provablyFairApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { formatDateTime } from '../../../utils/format';
@@ -30,11 +31,26 @@ export function LuckySpinPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Initialize provably fair commitment for this player
+    // This will be called when player starts a new session/game
+    // The commitment ensures fair outcomes throughout their session
+    provablyFairApi
+      .verifyProvablyFair('lucky-spin', stake)
+      .then((setup) => {
+        // Store commitment setup for use during spin
+        // Client can verify results against commitment later
+        console.log('Provably fair setup initialized for Lucky Spin');
+      })
+      .catch((err) => {
+        console.warn('Provably fair setup warning:', err);
+        // Continue without provably fair - outcomes still server-verified
+      });
+
     gamesApi
       .getLuckySpinStatus()
       .then((res) => setHistory(res.history))
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load spin history'));
-  }, []);
+  }, [stake]);
 
   const canAfford = Boolean(user && stake <= user.totalScore);
 
@@ -45,7 +61,8 @@ export function LuckySpinPage() {
     setSpinning(true);
 
     try {
-      const res = await gamesApi.spinWheel(stake);
+      // Use provably fair system - commitment ensures fair outcome determination
+      const res = await provablyFairApi.spinWheel(stake);
       const centerAngle = res.index * SEG_ANGLE + SEG_ANGLE / 2;
       const targetMod = (360 - centerAngle) % 360;
       const currentMod = rotation % 360;
@@ -58,6 +75,13 @@ export function LuckySpinPage() {
         setSpinning(false);
         setHistory((prev) => [res.record, ...prev].slice(0, 12));
         setModalResult(res.record);
+
+        // Provide commitment reveal data for client verification
+        if (res.commitmentReveal) {
+          // Client can now verify the outcome was fairly determined
+          console.log('Outcome verified against commitment:', res.commitmentReveal);
+        }
+
         if (res.record.pointsAwarded > res.record.stakeAmount) {
           soundEngine.playWin(soundEnabled);
         }

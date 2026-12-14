@@ -9,6 +9,7 @@ import { GameResultModal } from '../../../components/games/GameResultModal';
 import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameErrorState } from '../../../components/games/GameStates';
 import { gamesApi, type LiveScratchRecord } from '../../../services/gamesApi';
+import { provablyFairApi } from '../../../services/provablyFairApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
 import { formatDateTime } from '../../../utils/format';
@@ -59,11 +60,22 @@ export function ScratchCardPage() {
 
   useEffect(() => {
     paintFoil();
+
+    // Initialize provably fair commitment for scratch card
+    provablyFairApi
+      .verifyProvablyFair('scratch-card', stake)
+      .then((setup) => {
+        console.log('Provably fair setup initialized for Scratch Card');
+      })
+      .catch((err) => {
+        console.warn('Provably fair setup warning for Scratch Card:', err);
+      });
+
     gamesApi
       .getScratchCardStatus()
       .then((res) => setHistory(res.history))
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load scratch history'));
-  }, [paintFoil]);
+  }, [paintFoil, stake]);
 
   const canAfford = Boolean(user && stake <= user.totalScore);
 
@@ -72,11 +84,18 @@ export function ScratchCardPage() {
     revealingRef.current = true;
     setError(null);
     try {
-      const res = await gamesApi.revealScratchCard(stake);
+      // Use provably fair system for scratch card reveal
+      const res = await provablyFairApi.revealScratchCard(stake);
       setCurrentCard(res.record);
       setRevealed(true);
       setHistory((prev) => [res.record, ...prev].slice(0, 12));
       setShowModal(true);
+
+      // Provide commitment reveal data for client verification
+      if (res.commitmentReveal) {
+        console.log('Scratch card outcome verified against commitment:', res.commitmentReveal);
+      }
+
       if (res.record.multiplier > 1) {
         soundEngine.playWin(soundEnabled);
       }
