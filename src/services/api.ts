@@ -266,4 +266,26 @@ export const api = {
       pagination: PaginationMeta;
     }>(`/admin/activity?${qs.toString()}`);
   },
+
+  adminAdjustCoins: (userId: string, delta: number) =>
+    request<{ ok: boolean; newBalance: number }>('/admin/users/adjust-coins', {
+      method: 'POST',
+      body: JSON.stringify({ userId, delta }),
+    }),
+
+  adminSetQaOutcomeMode: (mode: 'fair' | 'force_win' | 'force_lose') =>
+    request<{ ok: boolean; mode: string }>('/admin/qa/outcome-mode', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
+
+  adminSeedQaUsers: () =>
+    request<{ ok: boolean; seeded: number }>('/admin/qa/seed-users', {
+      method: 'POST',
+    }),
+
+  adminClearQaUsers: () =>
+    request<{ ok: boolean }>('/admin/qa/clear-users', {
+      method: 'POST',
+    }),
 };

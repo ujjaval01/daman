@@ -2,7 +2,7 @@ import type { DbRound, DbUser, Env, GameType } from '../types';
 import { requireAdmin, sanitizeUser } from '../middleware/auth';
 import { getEngineConfig, serializeRound } from '../rounds/engine';
 import { hashPassword, timingSafeEqual } from '../utils/crypto';
-import { nowIso } from '../utils/date';
+import { getDailyPeriodKey, getWeeklyPeriodKey, nowIso } from '../utils/date';
 import { errorResponse, jsonResponse } from '../utils/http';
 
 async function logAdminAction(
@@ -84,7 +84,7 @@ export async function handleAdminRoutes(
   const admin = auth.user;
 
   if (path === '/api/admin/overview' && request.method === 'GET') {
-    const [userStats, gameStats, cfg, activityRows] = await Promise.all([
+    const [userStats, gameStats, cfg, qaRow, activityRows] = await Promise.all([
       env.DB.prepare(
         `SELECT COUNT(*) as total_users,
                 SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_users,
@@ -101,6 +101,7 @@ export async function handleAdminRoutes(
         total_rounds: number;
       }>(),
       getEngineConfig(env.DB),
+      env.DB.prepare(`SELECT value FROM app_config WHERE key = 'qa_outcome_mode'`).first<{ value: string }>(),
       env.DB.prepare(
         `SELECT substr(created_at, 1, 10) as date,
                 COUNT(*) as games,
@@ -129,6 +130,7 @@ export async function handleAdminRoutes(
         rewardPointsPerWin: cfg.rewardPointsPerWin,
         roundDurationSec: cfg.roundDurationSec,
         selectionWindowSec: cfg.selectionWindowSec,
+        qaOutcomeMode: (qaRow?.value as 'fair' | 'force_win' | 'force_lose') || 'fair',
         recentActivity: (activityRows.results || []).reverse(),
       },
     });
@@ -424,6 +426,120 @@ export async function handleAdminRoutes(
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     });
+  }
+
+  // QA Tool: Adjust test user AC balance (logged to score_ledger & audit_logs)
+  if (path === '/api/admin/users/adjust-coins' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      userId?: string;
+      delta?: number;
+    } | null;
+    const userId = body?.userId || '';
+    const delta = Math.round(Number(body?.delta || 0));
+    if (!userId || !Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 100_000) {
+      return errorResponse('Valid userId and non-zero delta required.', 400);
+    }
+
+    const target = await env.DB.prepare('SELECT id, total_score, username FROM users WHERE id = ?')
+      .bind(userId)
+      .first<{ id: string; total_score: number; username: string }>();
+    if (!target) return errorResponse('User not found.', 404);
+
+    const nextScore = Math.max(0, target.total_score + delta);
+    const ts = nowIso();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET total_score = ? WHERE id = ?').bind(nextScore, userId),
+      env.DB.prepare(
+        `INSERT INTO score_ledger (id, user_id, transaction_type, points, idempotency_key, created_at)
+         VALUES (?, ?, 'admin_adjustment', ?, ?, ?)`
+      ).bind(crypto.randomUUID(), userId, delta, `adj:${userId}:${Date.now()}:${Math.random()}`, ts),
+    ]);
+
+    await logAdminAction(env.DB, admin.id, 'ADMIN_COIN_ADJUST', userId, {
+      username: target.username,
+      delta,
+      newBalance: nextScore,
+    });
+    return jsonResponse({ ok: true, newBalance: nextScore });
+  }
+
+  // QA Tool: Set explicit QA Outcome Mode ('fair' | 'force_win' | 'force_lose')
+  if (path === '/api/admin/qa/outcome-mode' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { mode?: string } | null;
+    const mode = body?.mode;
+    if (mode !== 'fair' && mode !== 'force_win' && mode !== 'force_lose') {
+      return errorResponse('Mode must be fair, force_win, or force_lose.', 400);
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO app_config (key, value, updated_at) VALUES ('qa_outcome_mode', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    )
+      .bind(mode, nowIso())
+      .run();
+
+    await logAdminAction(env.DB, admin.id, 'QA_OUTCOME_MODE', null, { mode });
+    return jsonResponse({ ok: true, mode });
+  }
+
+  // QA Tool: Seed 15 sample players & leaderboard entries for UI/pagination testing
+  if (path === '/api/admin/qa/seed-users' && request.method === 'POST') {
+    const avatars = ['prism-gold', 'crimson-ace', 'emerald-pulse', 'violet-nova', 'cyber-cyan'];
+    const names = [
+      'Aarav_QA', 'Vihaan_QA', 'Aditya_QA', 'Kabir_QA', 'Rohan_QA',
+      'Ananya_QA', 'Diya_QA', 'Ishaan_QA', 'Karan_QA', 'Meera_QA',
+      'Nikhil_QA', 'Priya_QA', 'Samar_QA', 'Tanvi_QA', 'Zoya_QA',
+    ];
+    const ts = nowIso();
+    const dailyKey = getDailyPeriodKey();
+    const weeklyKey = getWeeklyPeriodKey();
+    const stmts: D1PreparedStatement[] = [];
+
+    for (let i = 0; i < names.length; i++) {
+      const uid = `qa-user-${i + 1}`;
+      const score = 120 + (15 - i) * 45;
+      const games = 10 + i * 2;
+      const wins = Math.max(2, Math.floor(games * 0.55));
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO users (id, email, username, avatar, total_score, games_played, correct_predictions, streak, role, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'player', 'active', ?)`
+        ).bind(
+          uid,
+          `qa${i + 1}@demo.local`,
+          names[i],
+          avatars[i % avatars.length],
+          score,
+          games,
+          wins,
+          i % 5,
+          ts
+        )
+      );
+      for (const [pt, pk] of [
+        ['daily', dailyKey],
+        ['weekly', weeklyKey],
+        ['all-time', 'all'],
+      ] as const) {
+        stmts.push(
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO leaderboard_stats (id, user_id, period_type, period_key, total_score, games_played, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          ).bind(`qa-lb-${uid}-${pt}`, uid, pt, pk, score, games, ts)
+        );
+      }
+    }
+
+    await env.DB.batch(stmts);
+    await logAdminAction(env.DB, admin.id, 'QA_SEED_USERS', null, { count: names.length });
+    return jsonResponse({ ok: true, seeded: names.length });
+  }
+
+  // QA Tool: Remove seeded QA test players
+  if (path === '/api/admin/qa/clear-users' && request.method === 'POST') {
+    await env.DB.prepare(`DELETE FROM users WHERE id LIKE 'qa-user-%'`).run();
+    await logAdminAction(env.DB, admin.id, 'QA_CLEAR_USERS', null, null);
+    return jsonResponse({ ok: true });
   }
 
   return null;

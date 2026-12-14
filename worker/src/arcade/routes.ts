@@ -40,6 +40,14 @@ async function deductStake(db: D1Database, userId: string, stake: number): Promi
   return Boolean(res.meta?.changes && res.meta.changes > 0);
 }
 
+async function getQaOutcomeMode(db: D1Database): Promise<'fair' | 'force_win' | 'force_lose'> {
+  const row = await db
+    .prepare(`SELECT value FROM app_config WHERE key = 'qa_outcome_mode'`)
+    .first<{ value: string }>();
+  if (row?.value === 'force_win' || row?.value === 'force_lose') return row.value;
+  return 'fair';
+}
+
 async function getBalance(db: D1Database, userId: string): Promise<number> {
   const row = await db
     .prepare('SELECT total_score FROM users WHERE id = ?')
@@ -163,7 +171,10 @@ export async function handleArcadeRoutes(
       return errorResponse(`Insufficient AC balance. Need ${stake} AC.`, 400);
     }
 
-    const index = secureRandomInt(SPIN_SEGMENTS.length);
+    const qaMode = await getQaOutcomeMode(env.DB);
+    let index = secureRandomInt(SPIN_SEGMENTS.length);
+    if (qaMode === 'force_lose') index = 0; // 0x segment
+    if (qaMode === 'force_win') index = 5; // 2x segment
     const segment = SPIN_SEGMENTS[index];
     const payout = Math.round(stake * segment.multiplier);
     const playId = crypto.randomUUID();
@@ -246,8 +257,11 @@ export async function handleArcadeRoutes(
       return errorResponse(`Insufficient AC balance. Need ${stake} AC.`, 400);
     }
 
-    // Weighted-like outcome from 5 options (includes 0x loss & 1x–5x wins)
-    const picked = SCRATCH_PRIZES[secureRandomInt(SCRATCH_PRIZES.length)];
+    const qaMode = await getQaOutcomeMode(env.DB);
+    let prizeIdx = secureRandomInt(SCRATCH_PRIZES.length);
+    if (qaMode === 'force_lose') prizeIdx = 0; // 0x Empty Card
+    if (qaMode === 'force_win') prizeIdx = 3; // 3x Star Match
+    const picked = SCRATCH_PRIZES[prizeIdx];
     const payout = Math.round(stake * picked.multiplier);
     const playId = crypto.randomUUID();
     const createdAt = nowIso();
@@ -342,7 +356,12 @@ export async function handleArcadeRoutes(
       return errorResponse(`Insufficient AC balance. Need ${stake} AC.`, 400);
     }
 
-    const winningTicket = TICKET_POOL[secureRandomInt(TICKET_POOL.length)];
+    const qaMode = await getQaOutcomeMode(env.DB);
+    let winningTicket = TICKET_POOL[secureRandomInt(TICKET_POOL.length)];
+    if (qaMode === 'force_win') winningTicket = ticketNumber;
+    if (qaMode === 'force_lose') {
+      winningTicket = TICKET_POOL.find((t) => t !== ticketNumber) || TICKET_POOL[0];
+    }
     const won = winningTicket === ticketNumber;
     const multiplier = won ? 5 : 0;
     const payout = won ? stake * 5 : 0;
@@ -448,7 +467,17 @@ export async function handleArcadeRoutes(
       return errorResponse(`Insufficient AC balance. Need ${stake} AC.`, 400);
     }
 
-    const rolledFace = secureRandomInt(6) + 1;
+    const qaMode = await getQaOutcomeMode(env.DB);
+    let rolledFace = secureRandomInt(6) + 1;
+    if (qaMode === 'force_win' || qaMode === 'force_lose') {
+      const faces = [1, 2, 3, 4, 5, 6];
+      const matchFace = faces.find((f) => {
+        const pOk = parity ? (parity === 'odd' ? f % 2 === 1 : f % 2 === 0) : true;
+        const rOk = range ? (range === 'high' ? f >= 4 : f <= 3) : true;
+        return qaMode === 'force_win' ? pOk && rOk : !(pOk && rOk);
+      });
+      if (matchFace) rolledFace = matchFace;
+    }
     const isOdd = rolledFace % 2 === 1;
     const isHigh = rolledFace >= 4;
     const parityOk = parity ? (parity === 'odd' ? isOdd : !isOdd) : true;

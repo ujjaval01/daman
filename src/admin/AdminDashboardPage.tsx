@@ -62,6 +62,7 @@ export function AdminDashboardPage() {
     roundDurationSec: 60,
     selectionWindowSec: 45,
   });
+  const [qaMode, setQaMode] = useState<'fair' | 'force_win' | 'force_lose'>('fair');
   const [notice, setNotice] = useState<string | null>(null);
 
   const resetAuth = useAuthStore((s) => s.reset);
@@ -77,6 +78,9 @@ export function AdminDashboardPage() {
       roundDurationSec: res.overview.roundDurationSec,
       selectionWindowSec: res.overview.selectionWindowSec,
     });
+    if (res.overview.qaOutcomeMode) {
+      setQaMode(res.overview.qaOutcomeMode);
+    }
   }, []);
 
   const loadUsers = useCallback(async () => {
@@ -145,6 +149,32 @@ export function AdminDashboardPage() {
     await api.adminUpdateConfig(configForm);
     setNotice('Platform configuration updated and logged.');
     loadOverview();
+  };
+
+  const handleQaMode = async (mode: 'fair' | 'force_win' | 'force_lose') => {
+    await api.adminSetQaOutcomeMode(mode);
+    setQaMode(mode);
+    setNotice(`QA Outcome Mode set to "${mode}" (logged to audit trail).`);
+  };
+
+  const handleSeedQaUsers = async () => {
+    const res = await api.adminSeedQaUsers();
+    setNotice(`Seeded ${res.seeded} QA test players & leaderboard entries.`);
+    loadOverview();
+    if (tab === 'users') loadUsers();
+  };
+
+  const handleClearQaUsers = async () => {
+    await api.adminClearQaUsers();
+    setNotice('Cleared all QA test players.');
+    loadOverview();
+    if (tab === 'users') loadUsers();
+  };
+
+  const handleAdjustCoins = async (u: User, delta: number) => {
+    await api.adminAdjustCoins(u.id, delta);
+    setNotice(`Adjusted ${u.username}'s balance by ${delta > 0 ? `+${delta}` : delta} AC.`);
+    loadUsers();
   };
 
   const handleLogout = async () => {
@@ -416,7 +446,14 @@ export function AdminDashboardPage() {
                             {u.status}
                           </span>
                         </td>
-                        <td className="py-3 pl-4 text-right">
+                        <td className="py-3 pl-4 text-right space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustCoins(u, 100)}
+                            className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                          >
+                            +100 AC
+                          </button>
                           {u.role !== 'admin' && (
                             <button
                               type="button"
@@ -563,6 +600,57 @@ export function AdminDashboardPage() {
             >
               Save Configuration
             </button>
+
+            {/* QA & Portfolio Testing Tools */}
+            <div className="pt-5 border-t border-slate-800 space-y-4">
+              <h3 className="font-bold text-amber-300 text-sm">
+                QA &amp; Portfolio Testing Tools (Logged)
+              </h3>
+              <div className="space-y-2">
+                <p className="text-xs text-slate-400">
+                  Arcade Outcome Mode (for testing Win &amp; Loss flows):
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'fair', label: 'Fair (Random)' },
+                      { id: 'force_win', label: 'QA Force Win' },
+                      { id: 'force_lose', label: 'QA Force Lose (0x)' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleQaMode(m.id)}
+                      className={`rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                        qaMode === m.id
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={handleSeedQaUsers}
+                  className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                >
+                  Seed 15 QA Players &amp; Leaderboard
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearQaUsers}
+                  className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25 cursor-pointer"
+                >
+                  Clear QA Players
+                </button>
+              </div>
+            </div>
           </form>
         )}
 

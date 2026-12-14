@@ -109,6 +109,7 @@ export interface AdminOverview {
   rewardPointsPerWin: number;
   roundDurationSec: number;
   selectionWindowSec: number;
+  qaOutcomeMode?: 'fair' | 'force_win' | 'force_lose';
   recentActivity: Array<{
     date: string;
     games: number;
