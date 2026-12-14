@@ -43,7 +43,7 @@ export function ReactionGamePage() {
     // Initialize provably fair commitment for reaction challenge
     provablyFairApi
       .verifyProvablyFair('reaction', stake)
-      .then((setup) => {
+      .then(() => {
         console.log('Provably fair setup initialized for Reaction Challenge');
       })
       .catch((err) => {

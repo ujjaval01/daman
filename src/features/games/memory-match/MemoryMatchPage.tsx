@@ -72,7 +72,7 @@ export function MemoryMatchPage() {
     // Initialize provably fair commitment for memory match
     provablyFairApi
       .verifyProvablyFair('memory-match', stake)
-      .then((setup) => {
+      .then(() => {
         console.log('Provably fair setup initialized for Memory Match');
       })
       .catch((err) => {

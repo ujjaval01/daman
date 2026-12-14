@@ -66,7 +66,7 @@ export function DiceGamePage() {
     // Initialize provably fair commitment for dice games
     provablyFairApi
       .verifyProvablyFair('dice', stake)
-      .then((setup) => {
+      .then(() => {
         // Commitment initialized - outcomes will be fairly determined
         console.log('Provably fair setup initialized for Dice');
       })

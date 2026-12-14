@@ -35,7 +35,7 @@ export function LuckyDrawPage() {
     // Initialize provably fair commitment for lucky draw
     provablyFairApi
       .verifyProvablyFair('lucky-draw', stake)
-      .then((setup) => {
+      .then(() => {
         console.log('Provably fair setup initialized for Lucky Draw');
       })
       .catch((err) => {

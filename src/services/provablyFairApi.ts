@@ -1,4 +1,3 @@
-import { platform } from '../platform/platform';
 import { useAuthStore } from '../store/useAuthStore';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -137,19 +136,11 @@ function generateRandomSeed(): string {
     .substring(0, 32);
 }
 
-// Generate random salt
-function generateRandomSalt(): string {
-  return Array.from(crypto.getRandomValues(new Uint32Array(2)))
-    .map((v) => v.toString(36).padStart(8, '0'))
-    .join('')
-    .substring(0, 16);
-}
-
 // Initialize player seeds on auth (called during login/register flow)
 export async function initializePlayerSeeds(): Promise<void> {
   try {
-    const { getMe } = await import('../services/api');
-    const res = await getMe();
+    const { api } = await import('../services/api');
+    const res = await api.getMe();
     if (res.user && !res.user.clientSeed) {
       // Prompt backend to assign a clientSeed to this user
       // (server-side endpoint; implementation pending)
@@ -162,6 +153,7 @@ export async function initializePlayerSeeds(): Promise<void> {
 // ---- Provably fair wrappers around existing game APIs ----
 
 export const provablyFairApi = {
+  verifyProvablyFair,
   async spinWheel(stakeAmount: number) {
     const commitment = await verifyProvablyFair('lucky-spin', stakeAmount);
 

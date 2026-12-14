@@ -64,7 +64,7 @@ export function ScratchCardPage() {
     // Initialize provably fair commitment for scratch card
     provablyFairApi
       .verifyProvablyFair('scratch-card', stake)
-      .then((setup) => {
+      .then(() => {
         console.log('Provably fair setup initialized for Scratch Card');
       })
       .catch((err) => {

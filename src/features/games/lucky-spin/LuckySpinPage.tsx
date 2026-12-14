@@ -36,7 +36,7 @@ export function LuckySpinPage() {
     // The commitment ensures fair outcomes throughout their session
     provablyFairApi
       .verifyProvablyFair('lucky-spin', stake)
-      .then((setup) => {
+      .then(() => {
         // Store commitment setup for use during spin
         // Client can verify results against commitment later
         console.log('Provably fair setup initialized for Lucky Spin');

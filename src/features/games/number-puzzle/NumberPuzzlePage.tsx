@@ -38,7 +38,7 @@ export function NumberPuzzlePage() {
     // Initialize provably fair commitment for number puzzle
     provablyFairApi
       .verifyProvablyFair('number-puzzle', stake)
-      .then((setup) => {
+      .then(() => {
         console.log('Provably fair setup initialized for Number Puzzle');
       })
       .catch((err) => {
