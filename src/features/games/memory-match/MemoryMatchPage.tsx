@@ -57,11 +57,21 @@ export function MemoryMatchPage() {
   const [running, setRunning] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [bestMoves, setBestMoves] = useState<number | null>(null);
+  const [earnedPoints, setEarnedPoints] = useState(0);
   const [mismatchPair, setMismatchPair] = useState<number[]>([]);
   const [showRules, setShowRules] = useState(false);
 
   const totalPairs = PAIR_COUNT[difficulty];
   const matchedPairs = cards.filter((c) => c.matched).length / 2;
+
+  useEffect(() => {
+    gamesApi
+      .getMemoryHistory()
+      .then((res) => {
+        if (res.bestMoves !== null) setBestMoves(res.bestMoves);
+      })
+      .catch(() => {});
+  }, []);
 
   const resetGame = useCallback((diff: MemoryDifficulty) => {
     setDifficulty(diff);
@@ -72,6 +82,7 @@ export function MemoryMatchPage() {
     setElapsedSec(0);
     setRunning(false);
     setCompleted(false);
+    setEarnedPoints(0);
   }, []);
 
   useEffect(() => {
@@ -80,7 +91,7 @@ export function MemoryMatchPage() {
     return () => clearInterval(t);
   }, [running, completed]);
 
-  const handleFlip = (idx: number) => {
+  const handleFlip = async (idx: number) => {
     if (completed || selectedIndices.length >= 2) return;
     const card = cards[idx];
     if (card.flipped || card.matched) return;
@@ -110,14 +121,12 @@ export function MemoryMatchPage() {
           soundEngine.playWin(soundEnabled);
           setBestMoves((prev) => (prev === null || nextMoves < prev ? nextMoves : prev));
           saveLocalHighScore('memory-match', `${nextMoves} moves`);
-          gamesApi.submitMemoryMatch({
-            id: crypto.randomUUID(),
-            difficulty,
-            pairs: totalPairs,
-            moves: nextMoves,
-            elapsedSec,
-            createdAt: new Date().toISOString(),
-          });
+          try {
+            const res = await gamesApi.completeMemoryMatch(difficulty, nextMoves, elapsedSec);
+            setEarnedPoints(res.pointsAwarded);
+          } catch {
+            // Non-fatal
+          }
         }
       } else {
         setMismatchPair([i1, i2]);
@@ -139,7 +148,7 @@ export function MemoryMatchPage() {
       <div className="space-y-6 max-w-3xl mx-auto">
         <GameHeader
           title="Memory Match"
-          subtitle="Flip cards and match all identical pairs in as few moves as possible"
+          subtitle="Match all pairs to earn +15/+20/+25 AC based on difficulty"
           category="Puzzle Games"
           onOpenInstructions={() => setShowRules(true)}
         />
@@ -174,7 +183,6 @@ export function MemoryMatchPage() {
           </div>
         </div>
 
-        {/* Progress Bar */}
         <div className="space-y-1.5">
           <div className="flex justify-between text-xs text-slate-400">
             <span>
@@ -197,11 +205,15 @@ export function MemoryMatchPage() {
         {completed ? (
           <GameCompletionCard
             title="All Pairs Matched!"
-            subtitle={`Completed ${difficulty.toUpperCase()} grid`}
+            subtitle={
+              earnedPoints > 0
+                ? `Completed ${difficulty.toUpperCase()} grid • +${earnedPoints} AC added!`
+                : `Completed ${difficulty.toUpperCase()} grid`
+            }
             stats={[
               { label: 'Moves', value: String(moves) },
               { label: 'Time', value: formatTimeRemaining(elapsedSec) },
-              { label: 'Best Moves', value: bestMoves !== null ? String(bestMoves) : String(moves) },
+              { label: 'Earned', value: `+${earnedPoints} AC` },
             ]}
             onRestart={() => resetGame(difficulty)}
             restartLabel="Play Again"
@@ -237,9 +249,9 @@ export function MemoryMatchPage() {
         open={showRules}
         title="Memory Match"
         rules={[
-          'Choose Easy (4 pairs), Medium (6 pairs), or Hard (8 pairs).',
+          'Choose Easy (+15 AC), Medium (+20 AC), or Hard (+25 AC).',
           'Tap two cards to flip them over. Matching pairs stay revealed.',
-          'Complete the board in the fewest moves and shortest time!',
+          'Up to 10 rewarded completions per UTC day.',
         ]}
         onClose={() => setShowRules(false)}
       />

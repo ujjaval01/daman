@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dices } from 'lucide-react';
 import { Layout } from '../../../components/Layout';
 import { GameBalanceCard } from '../../../components/games/GameBalanceCard';
@@ -6,11 +6,12 @@ import { GameHeader } from '../../../components/games/GameHeader';
 import { GameHistoryList, type HistoryItem } from '../../../components/games/GameHistoryList';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
 import { GameStartButton } from '../../../components/games/GameStartButton';
+import { GameErrorState } from '../../../components/games/GameStates';
 import { GameStatisticsCard } from '../../../components/games/GameStatisticsCard';
-import { gamesApi } from '../../../services/gamesApi';
+import { gamesApi, type LiveDiceRecord } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
-import type { DiceParity, DiceRange, DiceRollResult } from '../../../types/games';
+import type { DiceParity, DiceRange } from '../../../types/games';
 import { formatDateTime } from '../../../utils/format';
 import { soundEngine } from '../../../utils/sound';
 
@@ -53,25 +54,39 @@ export function DiceGamePage() {
   const [range, setRange] = useState<DiceRange | null>(null);
   const [face, setFace] = useState(5);
   const [rolling, setRolling] = useState(false);
-  const [lastResult, setLastResult] = useState<DiceRollResult | null>(null);
-  const [history, setHistory] = useState<DiceRollResult[]>([]);
+  const [lastResult, setLastResult] = useState<LiveDiceRecord | null>(null);
+  const [history, setHistory] = useState<LiveDiceRecord[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
+
+  useEffect(() => {
+    gamesApi
+      .getDiceHistory()
+      .then((res) => setHistory(res.history))
+      .catch(() => {});
+  }, []);
 
   const handleRoll = async () => {
     if (rolling || (!parity && !range)) return;
+    setError(null);
     soundEngine.playClick(soundEnabled);
     setRolling(true);
 
-    const outcome = await gamesApi.rollDicePreview(parity, range);
-    setTimeout(() => {
-      setFace(outcome.rolledFace);
+    try {
+      const res = await gamesApi.rollDice(parity, range);
+      setTimeout(() => {
+        setFace(res.record.rolledFace);
+        setRolling(false);
+        setLastResult(res.record);
+        setHistory((prev) => [res.record, ...prev].slice(0, 15));
+        if (res.record.matched) {
+          soundEngine.playWin(soundEnabled);
+        }
+      }, 650);
+    } catch (err) {
       setRolling(false);
-      setLastResult(outcome);
-      setHistory((prev) => [outcome, ...prev].slice(0, 15));
-      if (outcome.matched) {
-        soundEngine.playWin(soundEnabled);
-      }
-    }, 650);
+      setError(err instanceof Error ? err.message : 'Dice roll failed');
+    }
   };
 
   const wins = history.filter((h) => h.matched).length;
@@ -83,7 +98,7 @@ export function DiceGamePage() {
       h.rolledFace >= 4 ? 'High' : 'Low'
     })`,
     secondary: formatDateTime(h.createdAt),
-    badge: h.matched ? 'Matched' : 'Missed',
+    badge: h.matched ? `+${h.pointsAwarded} AC` : 'Missed',
     badgeTone: h.matched ? 'win' : 'loss',
   }));
 
@@ -92,16 +107,17 @@ export function DiceGamePage() {
       <div className="space-y-6 max-w-4xl mx-auto">
         <GameHeader
           title="Dice Prediction"
-          subtitle="Call Odd/Even or High/Low before rolling the 3D die"
+          subtitle="Call Odd/Even or High/Low — server rolls the die & awards +10/+15 AC"
           category="Prediction Games"
           onOpenInstructions={() => setShowRules(true)}
         />
 
         {user && <GameBalanceCard balance={user.totalScore} />}
+        {error && <GameErrorState message={error} />}
 
         <GameStatisticsCard
           stats={[
-            { label: 'Session Rolls', value: String(history.length) },
+            { label: 'Recent Rolls', value: String(history.length) },
             { label: 'Matches', value: String(wins) },
             { label: 'Accuracy', value: accuracy },
             { label: 'Last Roll', value: `#${face}` },
@@ -118,14 +134,13 @@ export function DiceGamePage() {
                 }`}
               >
                 {lastResult.matched
-                  ? `Nice call! Die landed on ${lastResult.rolledFace}.`
+                  ? `Nice call! Die landed on ${lastResult.rolledFace} (+${lastResult.pointsAwarded} AC).`
                   : `Die landed on ${lastResult.rolledFace}. Try the next roll!`}
               </p>
             )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            {/* Odd / Even */}
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Odd / Even
@@ -148,7 +163,6 @@ export function DiceGamePage() {
               </div>
             </div>
 
-            {/* Low / High */}
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Low (1–3) / High (4–6)
@@ -199,9 +213,9 @@ export function DiceGamePage() {
         open={showRules}
         title="Dice Prediction"
         rules={[
-          'Select Odd/Even, Low (1–3)/High (4–6), or combine both.',
-          'Tap Roll Dice to trigger the 3D roll animation.',
-          'All rolls are free entertainment predictions with zero coin deductions.',
+          'Select Odd/Even (+10 AC) or Low/High (+10 AC), or combine both (+15 AC).',
+          'Each roll is generated by server-side CSPRNG.',
+          'Zero coins are deducted on misses.',
         ]}
         onClose={() => setShowRules(false)}
       />

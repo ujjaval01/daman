@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Disc3, Gift, Sparkles } from 'lucide-react';
 import { Layout } from '../../../components/Layout';
 import { GameBalanceCard } from '../../../components/games/GameBalanceCard';
@@ -6,10 +6,10 @@ import { GameHeader } from '../../../components/games/GameHeader';
 import { GameHistoryList, type HistoryItem } from '../../../components/games/GameHistoryList';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
 import { GameResultModal } from '../../../components/games/GameResultModal';
-import { gamesApi, LUCKY_SPIN_SEGMENTS } from '../../../services/gamesApi';
+import { GameErrorState } from '../../../components/games/GameStates';
+import { gamesApi, LUCKY_SPIN_SEGMENTS, type LiveSpinRecord } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
-import type { LuckySpinResult } from '../../../types/games';
 import { formatDateTime } from '../../../utils/format';
 import { soundEngine } from '../../../utils/sound';
 
@@ -23,42 +23,60 @@ export function LuckySpinPage() {
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [freeSpinsLeft, setFreeSpinsLeft] = useState(3);
-  const [history, setHistory] = useState<LuckySpinResult[]>([]);
-  const [modalResult, setModalResult] = useState<LuckySpinResult | null>(null);
+  const [dailyLimit, setDailyLimit] = useState(3);
+  const [history, setHistory] = useState<LiveSpinRecord[]>([]);
+  const [modalResult, setModalResult] = useState<LiveSpinRecord | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    gamesApi
+      .getLuckySpinStatus()
+      .then((res) => {
+        setFreeSpinsLeft(res.spinsRemaining);
+        setDailyLimit(res.dailyLimit);
+        setHistory(res.history);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load spin status'));
+  }, []);
 
   const handleSpin = async () => {
     if (spinning || freeSpinsLeft <= 0) return;
+    setError(null);
     soundEngine.playClick(soundEnabled);
     setSpinning(true);
 
-    const { index, record } = await gamesApi.spinWheelPreview();
-    // Target angle so segment `index` lands at top pointer (0 deg)
-    const centerAngle = index * SEG_ANGLE + SEG_ANGLE / 2;
-    const targetMod = (360 - centerAngle) % 360;
-    const currentMod = rotation % 360;
-    const delta = (targetMod - currentMod + 360) % 360;
-    const nextRotation = rotation + 360 * 5 + delta;
+    try {
+      const res = await gamesApi.spinWheel();
+      const centerAngle = res.index * SEG_ANGLE + SEG_ANGLE / 2;
+      const targetMod = (360 - centerAngle) % 360;
+      const currentMod = rotation % 360;
+      const delta = (targetMod - currentMod + 360) % 360;
+      const nextRotation = rotation + 360 * 5 + delta;
 
-    setRotation(nextRotation);
+      setRotation(nextRotation);
 
-    setTimeout(() => {
+      setTimeout(() => {
+        setSpinning(false);
+        setFreeSpinsLeft(res.spinsRemaining);
+        setHistory((prev) => [res.record, ...prev].slice(0, 12));
+        setModalResult(res.record);
+        if (res.record.pointsAwarded > 0) {
+          soundEngine.playWin(soundEnabled);
+        }
+      }, 3600);
+    } catch (err) {
       setSpinning(false);
-      setFreeSpinsLeft((n) => Math.max(0, n - 1));
-      setHistory((prev) => [record, ...prev].slice(0, 12));
-      setModalResult(record);
-      if (record.pointsPreview > 0) {
-        soundEngine.playWin(soundEnabled);
-      }
-    }, 3600);
+      setError(err instanceof Error ? err.message : 'Spin failed');
+    }
   };
 
   const historyItems: HistoryItem[] = history.map((h) => ({
     id: h.id,
     primary: `Wheel landed on ${h.label}`,
-    secondary: `${formatDateTime(h.createdAt)} • UI Preview`,
-    badge: h.pointsPreview > 0 ? `+${h.pointsPreview} AC` : 'No Coins',
-    badgeTone: h.pointsPreview > 0 ? 'win' : 'neutral',
+    secondary: formatDateTime(h.createdAt),
+    badge: h.pointsAwarded > 0 ? `+${h.pointsAwarded} AC` : 'No Coins',
+    badgeTone: h.pointsAwarded > 0 ? 'win' : 'neutral',
   }));
 
   return (
@@ -72,16 +90,14 @@ export function LuckySpinPage() {
         />
 
         {user && <GameBalanceCard balance={user.totalScore} />}
+        {error && <GameErrorState message={error} />}
 
         <div className="grid gap-6 lg:grid-cols-5 items-center">
-          {/* Wheel Container */}
           <div className="lg:col-span-3 glass-card rounded-3xl p-6 sm:p-8 flex flex-col items-center justify-center relative">
-            {/* Pointer */}
             <div className="z-20 -mb-3 flex flex-col items-center">
               <div className="h-0 w-0 border-l-[12px] border-r-[12px] border-t-[20px] border-l-transparent border-r-transparent border-t-amber-400 drop-shadow-lg" />
             </div>
 
-            {/* Spinning SVG Wheel */}
             <div className="relative h-72 w-72 sm:h-80 sm:w-80">
               <svg
                 viewBox="0 0 200 200"
@@ -124,7 +140,6 @@ export function LuckySpinPage() {
                 <circle cx="100" cy="100" r="96" fill="none" stroke="#FBBF24" strokeWidth="3" />
               </svg>
 
-              {/* Center Spin Button */}
               <button
                 type="button"
                 disabled={spinning || freeSpinsLeft <= 0}
@@ -137,7 +152,6 @@ export function LuckySpinPage() {
             </div>
           </div>
 
-          {/* Info & Availability Card */}
           <div className="lg:col-span-2 space-y-4">
             <div className="glass-card rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-3">
@@ -145,15 +159,15 @@ export function LuckySpinPage() {
                   <Gift className="h-5 w-5 text-amber-400" />
                 </div>
                 <div>
-                  <p className="text-xs text-slate-400">Free Preview Spins</p>
+                  <p className="text-xs text-slate-400">Daily Free Spins</p>
                   <p className="font-mono text-xl font-extrabold text-white">
-                    {freeSpinsLeft} / 3 Available
+                    {freeSpinsLeft} / {dailyLimit} Left
                   </p>
                 </div>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Free daily spins reset on the server when connected. Authoritative virtual coin
-                issuance is handled server-side.
+                Every spin is generated server-side and immediately credited to your virtual coin
+                balance.
               </p>
               <button
                 type="button"
@@ -166,7 +180,7 @@ export function LuckySpinPage() {
                   ? 'Spinning Wheel...'
                   : freeSpinsLeft > 0
                   ? 'Spin Free Wheel'
-                  : 'No Spins Left'}
+                  : 'Daily Spins Used'}
               </button>
             </div>
           </div>
@@ -181,9 +195,10 @@ export function LuckySpinPage() {
 
       <GameResultModal
         open={Boolean(modalResult)}
-        title={modalResult?.pointsPreview ? 'Wheel Landed!' : 'Better Luck Next Spin!'}
-        subtitle="Preview outcome — authoritative rewards are issued by the backend."
+        title={modalResult?.pointsAwarded ? 'Coins Added!' : 'Better Luck Next Spin!'}
+        subtitle="Verified by server & added to your balance."
         highlight={modalResult?.label}
+        badge="Server Verified"
         onClose={() => setModalResult(null)}
         actionLabel={freeSpinsLeft > 0 ? 'Spin Again' : undefined}
         onAction={
@@ -200,9 +215,9 @@ export function LuckySpinPage() {
         open={showRules}
         title="Lucky Spin"
         rules={[
-          'Tap the center SPIN button to spin the 8-segment wheel.',
-          'Each segment displays a virtual entertainment coin value.',
-          'Spins are 100% free with zero wagering or real-money value.',
+          'You receive 3 free spins every UTC day.',
+          'Each spin outcome is picked by server-side secure randomness.',
+          'Earned Aurex Coins are entertainment points with zero monetary value.',
         ]}
         onClose={() => setShowRules(false)}
       />

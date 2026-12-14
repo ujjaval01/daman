@@ -6,21 +6,13 @@ import { GameHeader } from '../../../components/games/GameHeader';
 import { GameHistoryList, type HistoryItem } from '../../../components/games/GameHistoryList';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
 import { GameStatisticsCard } from '../../../components/games/GameStatisticsCard';
-import { gamesApi, saveLocalHighScore } from '../../../services/gamesApi';
+import { gamesApi, saveLocalHighScore, type LiveReactionAttempt } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
-import type { ReactionAttempt } from '../../../types/games';
 import { formatDateTime } from '../../../utils/format';
 import { soundEngine } from '../../../utils/sound';
 
 type Phase = 'idle' | 'countdown' | 'waiting' | 'ready' | 'early' | 'result';
-
-function rateReaction(ms: number): ReactionAttempt['rating'] {
-  if (ms < 220) return 'Lightning';
-  if (ms < 320) return 'Fast';
-  if (ms < 450) return 'Steady';
-  return 'Warmup';
-}
 
 export function ReactionGamePage() {
   const user = useAuthStore((s) => s.user);
@@ -29,7 +21,10 @@ export function ReactionGamePage() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [countdown, setCountdown] = useState(3);
   const [lastMs, setLastMs] = useState<number | null>(null);
-  const [attempts, setAttempts] = useState<ReactionAttempt[]>([]);
+  const [lastReward, setLastReward] = useState<number>(0);
+  const [bestMs, setBestMs] = useState<number | null>(null);
+  const [avgMs, setAvgMs] = useState<number | null>(null);
+  const [attempts, setAttempts] = useState<LiveReactionAttempt[]>([]);
   const [showRules, setShowRules] = useState(false);
 
   const signalTimeRef = useRef<number>(0);
@@ -41,7 +36,17 @@ export function ReactionGamePage() {
     if (intervalRef.current) clearInterval(intervalRef.current);
   };
 
-  useEffect(() => () => clearTimers(), []);
+  useEffect(() => {
+    gamesApi
+      .getReactionHistory()
+      .then((res) => {
+        setAttempts(res.attempts);
+        setBestMs(res.bestMs);
+        setAvgMs(res.avgMs);
+      })
+      .catch(() => {});
+    return () => clearTimers();
+  }, []);
 
   const startChallenge = () => {
     clearTimers();
@@ -66,7 +71,7 @@ export function ReactionGamePage() {
     }, 650);
   };
 
-  const handleTapArea = () => {
+  const handleTapArea = async () => {
     if (phase === 'waiting' || phase === 'countdown') {
       clearTimers();
       setPhase('early');
@@ -75,42 +80,38 @@ export function ReactionGamePage() {
 
     if (phase === 'ready') {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      const reactionMs = Math.max(1, Math.round(now - signalTimeRef.current));
-      const rating = rateReaction(reactionMs);
-      const attempt: ReactionAttempt = {
-        id: crypto.randomUUID(),
-        reactionMs,
-        rating,
-        createdAt: new Date().toISOString(),
-      };
+      const reactionMs = Math.max(60, Math.round(now - signalTimeRef.current));
 
       setLastMs(reactionMs);
       setPhase('result');
       soundEngine.playWin(soundEnabled);
 
-      setAttempts((prev) => {
-        const next = [attempt, ...prev].slice(0, 15);
-        const best = Math.min(...next.map((a) => a.reactionMs));
-        saveLocalHighScore('reaction', `${best} ms`);
-        return next;
-      });
-
-      gamesApi.submitReactionAttempt(attempt);
+      try {
+        const res = await gamesApi.submitReactionAttempt(reactionMs);
+        setLastReward(res.attempt.pointsAwarded);
+        setAttempts((prev) => {
+          const next = [res.attempt, ...prev].slice(0, 15);
+          const nextBest = Math.min(...next.map((a) => a.reactionMs));
+          const nextAvg = Math.round(
+            next.reduce((sum, a) => sum + a.reactionMs, 0) / next.length
+          );
+          setBestMs(nextBest);
+          setAvgMs(nextAvg);
+          saveLocalHighScore('reaction', `${nextBest} ms`);
+          return next;
+        });
+      } catch {
+        // Non-fatal
+      }
     }
   };
-
-  const bestMs = attempts.length > 0 ? Math.min(...attempts.map((a) => a.reactionMs)) : null;
-  const avgMs =
-    attempts.length > 0
-      ? Math.round(attempts.reduce((sum, a) => sum + a.reactionMs, 0) / attempts.length)
-      : null;
 
   const historyItems: HistoryItem[] = attempts.map((a) => ({
     id: a.id,
     primary: `${a.reactionMs} ms (${a.rating})`,
     secondary: formatDateTime(a.createdAt),
-    badge: a.rating,
-    badgeTone: a.reactionMs < 300 ? 'win' : 'neutral',
+    badge: a.pointsAwarded > 0 ? `+${a.pointsAwarded} AC` : a.rating,
+    badgeTone: a.pointsAwarded > 0 ? 'win' : 'neutral',
   }));
 
   const areaClasses = {
@@ -127,7 +128,7 @@ export function ReactionGamePage() {
       <div className="space-y-6 max-w-3xl mx-auto">
         <GameHeader
           title="Reaction Challenge"
-          subtitle="Tap the moment the signal flashes green — measured in milliseconds"
+          subtitle="Tap the moment the signal flashes green — earn +5 AC for fast reflexes (<450ms)"
           category="Skill Games"
           onOpenInstructions={() => setShowRules(true)}
         />
@@ -143,7 +144,6 @@ export function ReactionGamePage() {
           ]}
         />
 
-        {/* Interactive Signal Pad */}
         <div
           role="button"
           tabIndex={0}
@@ -215,7 +215,7 @@ export function ReactionGamePage() {
           {phase === 'result' && lastMs !== null && (
             <div className="space-y-4">
               <p className="text-xs font-bold uppercase tracking-wider text-violet-300">
-                Reaction Time
+                Reaction Time {lastReward > 0 ? `• +${lastReward} AC Earned` : ''}
               </p>
               <p className="font-mono text-5xl font-extrabold text-amber-300">{lastMs} ms</p>
               <button
@@ -241,8 +241,8 @@ export function ReactionGamePage() {
         title="Reaction Challenge"
         rules={[
           'Press Start and wait through the 3-second ready countdown.',
-          'Keep your finger poised while the pad is red — tapping early cancels the attempt.',
-          'The instant it turns green ("TAP NOW!"), tap to record your time via performance.now().',
+          'Tapping early cancels the attempt.',
+          'React under 450ms to earn +5 AC (up to 10 rewarded runs per day).',
         ]}
         onClose={() => setShowRules(false)}
       />

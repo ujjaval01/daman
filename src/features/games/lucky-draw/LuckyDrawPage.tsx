@@ -5,11 +5,12 @@ import { GameBalanceCard } from '../../../components/games/GameBalanceCard';
 import { GameHeader } from '../../../components/games/GameHeader';
 import { GameHistoryList, type HistoryItem } from '../../../components/games/GameHistoryList';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
+import { GameErrorState } from '../../../components/games/GameStates';
 import { GameTimer } from '../../../components/games/GameTimer';
-import { gamesApi } from '../../../services/gamesApi';
+import { gamesApi, type LiveDrawEntry } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
-import type { LuckyDrawEntry, LuckyDrawRound } from '../../../types/games';
+import type { LuckyDrawRound } from '../../../types/games';
 import { formatDateTime } from '../../../utils/format';
 import { soundEngine } from '../../../utils/sound';
 
@@ -19,14 +20,28 @@ export function LuckyDrawPage() {
   const user = useAuthStore((s) => s.user);
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
 
-  const [drawRound] = useState<LuckyDrawRound>(() => gamesApi.getPreviewDrawRound());
+  const [drawRound, setDrawRound] = useState<LuckyDrawRound | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<string>(TICKET_POOL[0]);
-  const [joinedEntry, setJoinedEntry] = useState<LuckyDrawEntry | null>(null);
-  const [history, setHistory] = useState<LuckyDrawEntry[]>([]);
-  const [secondsLeft, setSecondsLeft] = useState(1200);
+  const [joinedEntry, setJoinedEntry] = useState<LiveDrawEntry | null>(null);
+  const [history, setHistory] = useState<LiveDrawEntry[]>([]);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
 
   useEffect(() => {
+    gamesApi
+      .getLuckyDrawCurrent()
+      .then((res) => {
+        setDrawRound(res.draw);
+        setJoinedEntry(res.userEntry);
+        setHistory(res.history);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load draw'));
+  }, []);
+
+  useEffect(() => {
+    if (!drawRound) return;
     const update = () => {
       const diff = Math.max(
         0,
@@ -37,14 +52,23 @@ export function LuckyDrawPage() {
     update();
     const t = setInterval(update, 1000);
     return () => clearInterval(t);
-  }, [drawRound.endsAt]);
+  }, [drawRound]);
 
   const handleJoin = async () => {
-    if (joinedEntry) return;
+    if (joinedEntry || joining) return;
+    setError(null);
+    setJoining(true);
     soundEngine.playClick(soundEnabled);
-    const entry = await gamesApi.joinLuckyDrawPreview(drawRound.drawId, selectedTicket);
-    setJoinedEntry(entry);
-    setHistory((prev) => [entry, ...prev]);
+    try {
+      const res = await gamesApi.joinLuckyDraw(selectedTicket);
+      setJoinedEntry(res.entry);
+      setHistory((prev) => [res.entry, ...prev]);
+      soundEngine.playWin(soundEnabled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to join draw');
+    } finally {
+      setJoining(false);
+    }
   };
 
   const historyItems: HistoryItem[] = history.map((h) => ({
@@ -66,8 +90,8 @@ export function LuckyDrawPage() {
         />
 
         {user && <GameBalanceCard balance={user.totalScore} />}
+        {error && <GameErrorState message={error} />}
 
-        {/* Digital Ticket Banner */}
         <div className="glass-card rounded-3xl overflow-hidden border-violet-500/35">
           <div className="bg-gradient-to-r from-violet-600/25 via-[#181F36] to-amber-500/20 p-6 flex flex-wrap items-center justify-between gap-4 border-b border-dashed border-slate-700">
             <div>
@@ -75,11 +99,11 @@ export function LuckyDrawPage() {
                 Current Draw ID
               </p>
               <p className="font-mono text-xl font-extrabold text-white mt-0.5">
-                {drawRound.drawId}
+                {drawRound?.drawId || 'Loading...'}
               </p>
               <p className="text-xs text-amber-300 mt-1 flex items-center gap-1">
                 <Sparkles className="h-3.5 w-3.5" />
-                {drawRound.rewardLabel}
+                {drawRound?.rewardLabel || '100 AC Hourly Free Pool'}
               </p>
             </div>
             <GameTimer seconds={secondsLeft} label="Draw Closes In" />
@@ -92,7 +116,7 @@ export function LuckyDrawPage() {
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {TICKET_POOL.map((tk) => {
-                  const active = selectedTicket === tk;
+                  const active = (joinedEntry?.ticketNumber || selectedTicket) === tk;
                   return (
                     <button
                       key={tk}
@@ -121,17 +145,18 @@ export function LuckyDrawPage() {
                     Joined Draw with Ticket <span className="font-mono">{joinedEntry.ticketNumber}</span>
                   </p>
                   <p className="text-xs text-emerald-300/80">
-                    Entry confirmed (UI preview). Official draw results are determined server-side.
+                    Entry saved in D1. One free entry per hourly draw.
                   </p>
                 </div>
               </div>
             ) : (
               <button
                 type="button"
+                disabled={joining || !drawRound}
                 onClick={handleJoin}
-                className="w-full rounded-2xl bg-gradient-to-r from-violet-500 to-purple-600 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-violet-500/25 hover:brightness-110 cursor-pointer"
+                className="w-full rounded-2xl bg-gradient-to-r from-violet-500 to-purple-600 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-violet-500/25 hover:brightness-110 disabled:opacity-50 cursor-pointer"
               >
-                Join Free Draw ({selectedTicket})
+                {joining ? 'Joining...' : `Join Free Draw (${selectedTicket})`}
               </button>
             )}
           </div>
@@ -148,9 +173,9 @@ export function LuckyDrawPage() {
         open={showRules}
         title="Free Lucky Draw"
         rules={[
-          'Select one free digital ticket number per draw.',
+          'Select one free digital ticket number per hourly draw.',
           'Entries are 100% free — no coins are deducted.',
-          'When connected to production draws, winners are selected by server-side CSPRNG.',
+          'Entries are persisted on the backend with duplicate-entry protection.',
         ]}
         onClose={() => setShowRules(false)}
       />

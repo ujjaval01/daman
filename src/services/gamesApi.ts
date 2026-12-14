@@ -1,31 +1,49 @@
+import { platform } from '../platform/platform';
+import { useAuthStore } from '../store/useAuthStore';
 import type {
   DiceParity,
   DiceRange,
-  DiceRollResult,
-  LuckyDrawEntry,
   LuckyDrawRound,
-  LuckySpinResult,
   LuckySpinSegment,
   MemoryDifficulty,
-  MemoryMatchSummary,
-  PuzzleCompletionSummary,
   PuzzleSize,
-  ReactionAttempt,
-  ScratchCardResult,
 } from '../types/games';
 
-/**
- * Typed API contracts & UI-preview adapters for Phase 2 games.
- * Note: Authoritative virtual-coin rewards, daily limits, and draw results
- * must be validated by the shared Cloudflare Worker backend before production issuance.
- */
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+
+async function arcadeFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = await platform.getAuthToken();
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers as Record<string, string> | undefined),
+    },
+    credentials: platform.isNative ? 'omit' : 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+function syncBalance(newBalance?: number) {
+  if (typeof newBalance !== 'number') return;
+  const { user, setUser } = useAuthStore.getState();
+  if (user) {
+    setUser({ ...user, totalScore: newBalance });
+  }
+}
+
 export const LUCKY_SPIN_SEGMENTS: LuckySpinSegment[] = [
   { id: 'seg-1', label: '10 AC', points: 10, color: '#F43F5E' },
   { id: 'seg-2', label: '25 AC', points: 25, color: '#8B5CF6' },
   { id: 'seg-3', label: '5 AC', points: 5, color: '#10B981' },
   { id: 'seg-4', label: '50 AC', points: 50, color: '#F59E0B' },
   { id: 'seg-5', label: '15 AC', points: 15, color: '#0EA5E9' },
-  { id: 'seg-6', label: 'Bonus', points: 20, color: '#EC4899' },
+  { id: 'seg-6', label: '20 AC', points: 20, color: '#EC4899' },
   { id: 'seg-7', label: '30 AC', points: 30, color: '#14B8A6' },
   { id: 'seg-8', label: 'Try Again', points: 0, color: '#475569' },
 ];
@@ -50,107 +68,176 @@ export function saveLocalHighScore(gameId: string, label: string) {
   }
 }
 
+export interface LiveSpinRecord {
+  id: string;
+  label: string;
+  pointsAwarded: number;
+  createdAt: string;
+}
+
+export interface LiveScratchRecord {
+  id: string;
+  symbol: string;
+  prizeLabel: string;
+  pointsAwarded: number;
+  createdAt: string;
+}
+
+export interface LiveDrawEntry {
+  id: string;
+  drawId: string;
+  ticketNumber: string;
+  status: 'joined' | 'won' | 'completed';
+  pointsAwarded: number;
+  createdAt: string;
+}
+
+export interface LiveDiceRecord {
+  id: string;
+  rolledFace: number;
+  selectedParity: DiceParity | null;
+  selectedRange: DiceRange | null;
+  matched: boolean;
+  pointsAwarded: number;
+  createdAt: string;
+}
+
+export interface LiveReactionAttempt {
+  id: string;
+  reactionMs: number;
+  rating: 'Lightning' | 'Fast' | 'Steady' | 'Warmup';
+  pointsAwarded: number;
+  createdAt: string;
+}
+
 export const gamesApi = {
-  // Game 1: Lucky Spin (Contract: POST /api/games/lucky-spin/spin)
-  async spinWheelPreview(): Promise<{ segment: LuckySpinSegment; index: number; record: LuckySpinResult }> {
-    const index = Math.floor(Math.random() * LUCKY_SPIN_SEGMENTS.length);
-    const segment = LUCKY_SPIN_SEGMENTS[index];
-    return {
-      segment,
-      index,
-      record: {
-        id: crypto.randomUUID(),
-        segmentId: segment.id,
-        label: segment.label,
-        pointsPreview: segment.points,
-        createdAt: new Date().toISOString(),
-        isPreviewOnly: true,
-      },
-    };
+  // 1. Lucky Spin
+  async getLuckySpinStatus() {
+    return arcadeFetch<{
+      spinsUsedToday: number;
+      dailyLimit: number;
+      spinsRemaining: number;
+      history: LiveSpinRecord[];
+    }>('/arcade/lucky-spin/status');
   },
 
-  // Game 2: Scratch Card (Contract: POST /api/games/scratch-card/reveal)
-  async revealScratchCardPreview(): Promise<ScratchCardResult> {
-    const outcomes = [
-      { symbol: '💎', prizeLabel: 'Diamond Match (+30 AC Preview)', pointsPreview: 30 },
-      { symbol: '🌟', prizeLabel: 'Star Match (+20 AC Preview)', pointsPreview: 20 },
-      { symbol: '🪙', prizeLabel: 'Coin Match (+10 AC Preview)', pointsPreview: 10 },
-      { symbol: '🍀', prizeLabel: 'Lucky Clover (+15 AC Preview)', pointsPreview: 15 },
-    ];
-    const picked = outcomes[Math.floor(Math.random() * outcomes.length)];
-    return {
-      id: crypto.randomUUID(),
-      ...picked,
-      createdAt: new Date().toISOString(),
-      isPreviewOnly: true,
-    };
+  async spinWheel() {
+    const res = await arcadeFetch<{
+      index: number;
+      segment: { id: string; label: string; points: number };
+      record: LiveSpinRecord;
+      spinsRemaining: number;
+      newBalance: number;
+    }>('/arcade/lucky-spin/spin', { method: 'POST' });
+    syncBalance(res.newBalance);
+    return res;
   },
 
-  // Game 3: Free Lucky Draw (Contract: GET /api/games/lucky-draw/current & POST /join)
-  getPreviewDrawRound(): LuckyDrawRound {
-    const nextHour = new Date();
-    nextHour.setMinutes(60, 0, 0);
-    return {
-      drawId: `DRW-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-01`,
-      endsAt: nextHour.toISOString(),
-      status: 'open',
-      winningTicket: null,
-      rewardLabel: '100 AC Free Pool (Preview)',
-    };
+  // 2. Scratch Card
+  async getScratchCardStatus() {
+    return arcadeFetch<{
+      cardsUsedToday: number;
+      dailyLimit: number;
+      cardsRemaining: number;
+      history: LiveScratchRecord[];
+    }>('/arcade/scratch-card/status');
   },
 
-  async joinLuckyDrawPreview(drawId: string, ticketNumber: string): Promise<LuckyDrawEntry> {
-    return {
-      id: crypto.randomUUID(),
-      drawId,
-      ticketNumber,
-      status: 'joined',
-      createdAt: new Date().toISOString(),
-      isPreviewOnly: true,
-    };
+  async revealScratchCard() {
+    const res = await arcadeFetch<{
+      record: LiveScratchRecord;
+      cardsRemaining: number;
+      newBalance: number;
+    }>('/arcade/scratch-card/reveal', { method: 'POST' });
+    syncBalance(res.newBalance);
+    return res;
   },
 
-  // Game 4: Dice Prediction (Contract: POST /api/games/dice/roll)
-  async rollDicePreview(
-    selectedParity: DiceParity | null,
-    selectedRange: DiceRange | null
-  ): Promise<DiceRollResult> {
-    const rolledFace = Math.floor(Math.random() * 6) + 1;
-    const isOdd = rolledFace % 2 === 1;
-    const isHigh = rolledFace >= 4;
-
-    const parityOk = selectedParity ? (selectedParity === 'odd' ? isOdd : !isOdd) : true;
-    const rangeOk = selectedRange ? (selectedRange === 'high' ? isHigh : !isHigh) : true;
-    const matched = Boolean(selectedParity || selectedRange) && parityOk && rangeOk;
-
-    return {
-      id: crypto.randomUUID(),
-      rolledFace,
-      selectedParity,
-      selectedRange,
-      matched,
-      createdAt: new Date().toISOString(),
-      isPreviewOnly: true,
-    };
+  // 3. Free Lucky Draw
+  async getLuckyDrawCurrent() {
+    return arcadeFetch<{
+      draw: LuckyDrawRound;
+      userEntry: LiveDrawEntry | null;
+      history: LiveDrawEntry[];
+    }>('/arcade/lucky-draw/current');
   },
 
-  // Game 5–7 Skill & Puzzle Score Submission Contracts
-  async submitReactionAttempt(attempt: ReactionAttempt): Promise<{ saved: true; isPreviewOnly: true }> {
-    void attempt;
-    return { saved: true, isPreviewOnly: true };
+  async joinLuckyDraw(ticketNumber: string) {
+    return arcadeFetch<{ entry: LiveDrawEntry }>('/arcade/lucky-draw/join', {
+      method: 'POST',
+      body: JSON.stringify({ ticketNumber }),
+    });
   },
 
-  async submitMemoryMatch(summary: MemoryMatchSummary): Promise<{ saved: true; isPreviewOnly: true }> {
-    void summary;
-    return { saved: true, isPreviewOnly: true };
+  // 4. Dice Prediction
+  async getDiceHistory() {
+    return arcadeFetch<{ history: LiveDiceRecord[] }>('/arcade/dice/history');
   },
 
-  async submitPuzzleCompletion(
-    summary: PuzzleCompletionSummary
-  ): Promise<{ saved: true; isPreviewOnly: true }> {
-    void summary;
-    return { saved: true, isPreviewOnly: true };
+  async rollDice(parity: DiceParity | null, range: DiceRange | null) {
+    const res = await arcadeFetch<{ record: LiveDiceRecord; newBalance: number }>(
+      '/arcade/dice/roll',
+      {
+        method: 'POST',
+        body: JSON.stringify({ parity, range }),
+      }
+    );
+    syncBalance(res.newBalance);
+    return res;
+  },
+
+  // 5. Reaction Challenge
+  async getReactionHistory() {
+    return arcadeFetch<{
+      bestMs: number | null;
+      avgMs: number | null;
+      attempts: LiveReactionAttempt[];
+    }>('/arcade/reaction/history');
+  },
+
+  async submitReactionAttempt(reactionMs: number) {
+    const res = await arcadeFetch<{ attempt: LiveReactionAttempt; newBalance: number }>(
+      '/arcade/reaction/submit',
+      {
+        method: 'POST',
+        body: JSON.stringify({ reactionMs }),
+      }
+    );
+    syncBalance(res.newBalance);
+    return res;
+  },
+
+  // 6. Memory Match
+  async getMemoryHistory() {
+    return arcadeFetch<{ bestMoves: number | null }>('/arcade/memory-match/history');
+  },
+
+  async completeMemoryMatch(difficulty: MemoryDifficulty, moves: number, elapsedSec: number) {
+    const res = await arcadeFetch<{ pointsAwarded: number; newBalance: number }>(
+      '/arcade/memory-match/complete',
+      {
+        method: 'POST',
+        body: JSON.stringify({ difficulty, moves, elapsedSec }),
+      }
+    );
+    syncBalance(res.newBalance);
+    return res;
+  },
+
+  // 7. Number Puzzle
+  async getPuzzleHistory() {
+    return arcadeFetch<{ bestTimeSec: number | null }>('/arcade/number-puzzle/history');
+  },
+
+  async completePuzzle(gridSize: PuzzleSize, moves: number, elapsedSec: number) {
+    const res = await arcadeFetch<{ pointsAwarded: number; newBalance: number }>(
+      '/arcade/number-puzzle/complete',
+      {
+        method: 'POST',
+        body: JSON.stringify({ gridSize, moves, elapsedSec }),
+      }
+    );
+    syncBalance(res.newBalance);
+    return res;
   },
 };
-
-export type { MemoryDifficulty, PuzzleSize };

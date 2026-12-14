@@ -26,7 +26,17 @@ export function NumberPuzzlePage() {
   const [running, setRunning] = useState(false);
   const [solved, setSolved] = useState(false);
   const [bestTimeSec, setBestTimeSec] = useState<number | null>(null);
+  const [earnedPoints, setEarnedPoints] = useState(0);
   const [showRules, setShowRules] = useState(false);
+
+  useEffect(() => {
+    gamesApi
+      .getPuzzleHistory()
+      .then((res) => {
+        if (res.bestTimeSec !== null) setBestTimeSec(res.bestTimeSec);
+      })
+      .catch(() => {});
+  }, []);
 
   const resetBoard = useCallback((nextSize: PuzzleSize) => {
     setSize(nextSize);
@@ -35,6 +45,7 @@ export function NumberPuzzlePage() {
     setElapsedSec(0);
     setRunning(false);
     setSolved(false);
+    setEarnedPoints(0);
   }, []);
 
   useEffect(() => {
@@ -43,7 +54,7 @@ export function NumberPuzzlePage() {
     return () => clearInterval(t);
   }, [running, solved]);
 
-  const handleTileClick = (index: number) => {
+  const handleTileClick = async (index: number) => {
     if (solved) return;
     const emptyIndex = tiles.indexOf(0);
     if (!canMoveTile(index, emptyIndex, size)) return;
@@ -63,13 +74,12 @@ export function NumberPuzzlePage() {
       soundEngine.playWin(soundEnabled);
       setBestTimeSec((prev) => (prev === null || elapsedSec < prev ? elapsedSec : prev));
       saveLocalHighScore('number-puzzle', formatTimeRemaining(elapsedSec));
-      gamesApi.submitPuzzleCompletion({
-        id: crypto.randomUUID(),
-        gridSize: size,
-        moves: nextMoves,
-        elapsedSec,
-        createdAt: new Date().toISOString(),
-      });
+      try {
+        const res = await gamesApi.completePuzzle(size, nextMoves, elapsedSec);
+        setEarnedPoints(res.pointsAwarded);
+      } catch {
+        // Non-fatal
+      }
     }
   };
 
@@ -78,7 +88,7 @@ export function NumberPuzzlePage() {
       <div className="space-y-6 max-w-2xl mx-auto">
         <GameHeader
           title="Number Puzzle"
-          subtitle="Slide adjacent tiles into ascending order leaving the empty space last"
+          subtitle="Solve 3×3 (+20 AC) or 4×4 (+35 AC) sliding boards"
           category="Puzzle Games"
           onOpenInstructions={() => setShowRules(true)}
         />
@@ -122,14 +132,15 @@ export function NumberPuzzlePage() {
         {solved ? (
           <GameCompletionCard
             title="Puzzle Solved!"
-            subtitle={`Completed ${size}×${size} sliding puzzle`}
+            subtitle={
+              earnedPoints > 0
+                ? `Completed ${size}×${size} puzzle • +${earnedPoints} AC added!`
+                : `Completed ${size}×${size} sliding puzzle`
+            }
             stats={[
               { label: 'Moves', value: String(moves) },
               { label: 'Time', value: formatTimeRemaining(elapsedSec) },
-              {
-                label: 'Best Time',
-                value: formatTimeRemaining(bestTimeSec ?? elapsedSec),
-              },
+              { label: 'Earned', value: `+${earnedPoints} AC` },
             ]}
             onRestart={() => resetBoard(size)}
             restartLabel="New Puzzle"
@@ -175,8 +186,8 @@ export function NumberPuzzlePage() {
         open={showRules}
         title="Number Puzzle"
         rules={[
-          'Tap any numbered tile adjacent (up, down, left, or right) to the empty space to slide it.',
-          'Arrange all tiles in order starting from 1 at the top-left, with the empty space at the bottom-right.',
+          'Slide tiles adjacent to the empty space into ascending order (1..8 or 1..15).',
+          'Solve 3×3 for +20 AC or 4×4 for +35 AC (up to 10 rewarded completions per day).',
           'Every generated board is mathematically verified to be solvable.',
         ]}
         onClose={() => setShowRules(false)}

@@ -4,6 +4,7 @@ import { handleRoundRoutes } from './rounds/routes';
 import { handleLeaderboardRoutes } from './leaderboard/routes';
 import { handleRewardRoutes } from './rewards/routes';
 import { handleAdminRoutes } from './admin/routes';
+import { handleArcadeRoutes } from './arcade/routes';
 import { getEngineConfig, processRoundLifecycle } from './rounds/engine';
 import { errorResponse, getCorsHeaders, jsonResponse } from './utils/http';
 
@@ -69,6 +70,7 @@ export default {
         () => handleRoundRoutes(request, env, path, url),
         () => handleLeaderboardRoutes(request, env, path, url),
         () => handleRewardRoutes(request, env, path),
+        () => handleArcadeRoutes(request, env, path),
         () => handleAdminRoutes(request, env, path, url),
       ];
 

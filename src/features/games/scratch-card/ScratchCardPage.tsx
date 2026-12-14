@@ -6,10 +6,10 @@ import { GameHeader } from '../../../components/games/GameHeader';
 import { GameHistoryList, type HistoryItem } from '../../../components/games/GameHistoryList';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
 import { GameResultModal } from '../../../components/games/GameResultModal';
-import { gamesApi } from '../../../services/gamesApi';
+import { GameErrorState } from '../../../components/games/GameStates';
+import { gamesApi, type LiveScratchRecord } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useSettingsStore } from '../../../store/useSettingsStore';
-import type { ScratchCardResult } from '../../../types/games';
 import { formatDateTime } from '../../../utils/format';
 import { soundEngine } from '../../../utils/sound';
 
@@ -19,21 +19,23 @@ export function ScratchCardPage() {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDrawingRef = useRef(false);
+  const revealingRef = useRef(false);
 
   const [cardsLeft, setCardsLeft] = useState(3);
   const [progress, setProgress] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const [currentCard, setCurrentCard] = useState<ScratchCardResult | null>(null);
-  const [history, setHistory] = useState<ScratchCardResult[]>([]);
+  const [currentCard, setCurrentCard] = useState<LiveScratchRecord | null>(null);
+  const [history, setHistory] = useState<LiveScratchRecord[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const initCard = useCallback(async () => {
-    const outcome = await gamesApi.revealScratchCardPreview();
-    setCurrentCard(outcome);
+  const paintFoil = useCallback(() => {
     setProgress(0);
     setRevealed(false);
+    setCurrentCard(null);
     setShowModal(false);
+    revealingRef.current = false;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -55,14 +57,40 @@ export function ScratchCardPage() {
   }, []);
 
   useEffect(() => {
-    initCard();
-  }, [initCard]);
+    paintFoil();
+    gamesApi
+      .getScratchCardStatus()
+      .then((res) => {
+        setCardsLeft(res.cardsRemaining);
+        setHistory(res.history);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load scratch cards'));
+  }, [paintFoil]);
+
+  const triggerServerReveal = async () => {
+    if (revealingRef.current || revealed || cardsLeft <= 0) return;
+    revealingRef.current = true;
+    setError(null);
+    try {
+      const res = await gamesApi.revealScratchCard();
+      setCurrentCard(res.record);
+      setRevealed(true);
+      setCardsLeft(res.cardsRemaining);
+      setHistory((prev) => [res.record, ...prev].slice(0, 12));
+      setShowModal(true);
+      soundEngine.playWin(soundEnabled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reveal card');
+    } finally {
+      revealingRef.current = false;
+    }
+  };
 
   const computeProgress = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return 0;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return 0;
+    if (!ctx) return;
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     let transparent = 0;
     for (let i = 3; i < pixels.length; i += 16) {
@@ -70,14 +98,9 @@ export function ScratchCardPage() {
     }
     const pct = Math.min(100, Math.round((transparent / (pixels.length / 16)) * 100));
     setProgress(pct);
-    if (pct >= 48 && !revealed && currentCard) {
-      setRevealed(true);
-      setCardsLeft((c) => Math.max(0, c - 1));
-      setHistory((prev) => [currentCard, ...prev].slice(0, 12));
-      setShowModal(true);
-      soundEngine.playWin(soundEnabled);
+    if (pct >= 45) {
+      triggerServerReveal();
     }
-    return pct;
   };
 
   const scratchAt = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -103,7 +126,7 @@ export function ScratchCardPage() {
     id: h.id,
     primary: `${h.symbol} ${h.prizeLabel}`,
     secondary: formatDateTime(h.createdAt),
-    badge: `+${h.pointsPreview} AC`,
+    badge: `+${h.pointsAwarded} AC`,
     badgeTone: 'win',
   }));
 
@@ -118,27 +141,27 @@ export function ScratchCardPage() {
         />
 
         {user && <GameBalanceCard balance={user.totalScore} />}
+        {error && <GameErrorState message={error} />}
 
         <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-              Free Cards Remaining: {cardsLeft}
+              Free Cards Remaining Today: {cardsLeft}
             </span>
             <span className="font-mono text-xs text-slate-300">
               Revealed: <strong className="text-emerald-400">{revealed ? 100 : progress}%</strong>
             </span>
           </div>
 
-          {/* Scratch Area */}
           <div className="relative mx-auto max-w-md h-52 rounded-2xl overflow-hidden border-2 border-amber-400/40 bg-gradient-to-br from-slate-900 via-[#19233C] to-amber-500/20 select-none">
             <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
               <span className="text-5xl mb-2">{currentCard?.symbol || '🎁'}</span>
               <p className="font-extrabold text-lg text-white">
-                {currentCard?.prizeLabel || 'Loading Card...'}
+                {currentCard?.prizeLabel || (cardsLeft > 0 ? 'Scratch to Reveal' : 'Daily Limit Reached')}
               </p>
             </div>
 
-            {!revealed && (
+            {!revealed && cardsLeft > 0 && (
               <canvas
                 ref={canvasRef}
                 width={420}
@@ -161,11 +184,11 @@ export function ScratchCardPage() {
             <button
               type="button"
               disabled={!revealed || cardsLeft <= 0}
-              onClick={initCard}
+              onClick={paintFoil}
               className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-6 py-2.5 text-sm font-extrabold text-slate-950 disabled:opacity-45 cursor-pointer"
             >
               <RefreshCw className="h-4 w-4" />
-              {cardsLeft > 0 ? 'Next Free Card' : 'No Free Cards Left'}
+              {cardsLeft > 0 ? 'Next Free Card' : 'No Free Cards Left Today'}
             </button>
           </div>
         </div>
@@ -180,11 +203,12 @@ export function ScratchCardPage() {
       <GameResultModal
         open={showModal}
         title="Card Revealed!"
-        subtitle="Preview outcome — authoritative rewards are validated by the backend."
+        subtitle="Coins have been credited to your balance."
         highlight={currentCard?.prizeLabel}
+        badge="Server Verified"
         onClose={() => setShowModal(false)}
         actionLabel={cardsLeft > 0 ? 'New Card' : undefined}
-        onAction={cardsLeft > 0 ? initCard : undefined}
+        onAction={cardsLeft > 0 ? paintFoil : undefined}
       >
         <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
           <Sparkles className="h-4 w-4 text-amber-400" />
@@ -196,9 +220,9 @@ export function ScratchCardPage() {
         open={showRules}
         title="Scratch Card"
         rules={[
-          'Drag your finger or mouse across the grey foil area to scratch it off.',
-          'Once ~50% is scratched, the full card reveals automatically.',
-          'Cards are 100% free entertainment drops.',
+          'You receive 3 free scratch cards every UTC day.',
+          'Drag your finger or mouse across the foil until ~45% is cleared.',
+          'The server generates the prize and adds Aurex Coins to your balance.',
         ]}
         onClose={() => setShowRules(false)}
       />
