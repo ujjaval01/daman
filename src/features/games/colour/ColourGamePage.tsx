@@ -66,7 +66,7 @@ export function ColourGamePage() {
                   <div className="flex items-center justify-between">
                     <span className="text-xl font-extrabold">{opt.label}</span>
                     <span className="rounded-full bg-black/25 px-2.5 py-0.5 font-mono text-xs font-semibold">
-                      +10 AC
+                      {opt.id === 'violet' ? '4x' : '2x'}
                     </span>
                   </div>
                   <p className="mt-2 text-xs text-white/80 font-mono">

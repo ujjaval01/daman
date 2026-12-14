@@ -58,7 +58,7 @@ export function BigSmallGamePage() {
                       {opt.label}
                     </span>
                     <span className="rounded-full bg-black/25 px-3 py-1 font-mono text-xs font-bold">
-                      +10 AC
+                      2x
                     </span>
                   </div>
                   <p className="mt-3 font-mono text-sm text-white/85">{opt.range}</p>

@@ -6,6 +6,7 @@ import { GameCompletionCard } from '../../../components/games/GameCompletionCard
 import { GameDifficultySelector } from '../../../components/games/GameDifficultySelector';
 import { GameHeader } from '../../../components/games/GameHeader';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
+import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameTimer } from '../../../components/games/GameTimer';
 import { gamesApi, saveLocalHighScore } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -49,6 +50,7 @@ export function MemoryMatchPage() {
   const user = useAuthStore((s) => s.user);
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
 
+  const [stake, setStake] = useState(10);
   const [difficulty, setDifficulty] = useState<MemoryDifficulty>('easy');
   const [cards, setCards] = useState<CardItem[]>(() => createDeck('easy'));
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
@@ -57,12 +59,13 @@ export function MemoryMatchPage() {
   const [running, setRunning] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [bestMoves, setBestMoves] = useState<number | null>(null);
-  const [earnedPoints, setEarnedPoints] = useState(0);
+  const [outcome, setOutcome] = useState<{ mult: number; payout: number }>({ mult: 0, payout: 0 });
   const [mismatchPair, setMismatchPair] = useState<number[]>([]);
   const [showRules, setShowRules] = useState(false);
 
   const totalPairs = PAIR_COUNT[difficulty];
   const matchedPairs = cards.filter((c) => c.matched).length / 2;
+  const canAfford = Boolean(user && stake <= user.totalScore);
 
   useEffect(() => {
     gamesApi
@@ -82,7 +85,7 @@ export function MemoryMatchPage() {
     setElapsedSec(0);
     setRunning(false);
     setCompleted(false);
-    setEarnedPoints(0);
+    setOutcome({ mult: 0, payout: 0 });
   }, []);
 
   useEffect(() => {
@@ -92,7 +95,7 @@ export function MemoryMatchPage() {
   }, [running, completed]);
 
   const handleFlip = async (idx: number) => {
-    if (completed || selectedIndices.length >= 2) return;
+    if (completed || selectedIndices.length >= 2 || (!running && !canAfford)) return;
     const card = cards[idx];
     if (card.flipped || card.matched) return;
 
@@ -122,8 +125,8 @@ export function MemoryMatchPage() {
           setBestMoves((prev) => (prev === null || nextMoves < prev ? nextMoves : prev));
           saveLocalHighScore('memory-match', `${nextMoves} moves`);
           try {
-            const res = await gamesApi.completeMemoryMatch(difficulty, nextMoves, elapsedSec);
-            setEarnedPoints(res.pointsAwarded);
+            const res = await gamesApi.completeMemoryMatch(difficulty, nextMoves, elapsedSec, stake);
+            setOutcome({ mult: res.multiplier, payout: res.pointsAwarded });
           } catch {
             // Non-fatal
           }
@@ -148,21 +151,31 @@ export function MemoryMatchPage() {
       <div className="space-y-6 max-w-3xl mx-auto">
         <GameHeader
           title="Memory Match"
-          subtitle="Match all pairs to earn +15/+20/+25 AC based on difficulty"
+          subtitle="Beat the move target to win 2x (Easy), 2.5x (Med), or 3x (Hard)!"
           category="Puzzle Games"
           onOpenInstructions={() => setShowRules(true)}
         />
 
         {user && <GameBalanceCard balance={user.totalScore} />}
+        {user && (
+          <GameStakeSelector
+            stake={stake}
+            onChange={setStake}
+            balance={user.totalScore}
+            disabled={running}
+            multiplierHint="Under move target: 2x–3x • Over target: 1x"
+          />
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <GameDifficultySelector
             selected={difficulty}
             onChange={resetGame}
+            disabled={running}
             options={[
-              { value: 'easy', label: 'Easy (4 Pairs)' },
-              { value: 'medium', label: 'Medium (6 Pairs)' },
-              { value: 'hard', label: 'Hard (8 Pairs)' },
+              { value: 'easy', label: 'Easy (≤8 moves = 2x)' },
+              { value: 'medium', label: 'Med (≤12 moves = 2.5x)' },
+              { value: 'hard', label: 'Hard (≤16 moves = 3x)' },
             ]}
           />
 
@@ -204,16 +217,12 @@ export function MemoryMatchPage() {
 
         {completed ? (
           <GameCompletionCard
-            title="All Pairs Matched!"
-            subtitle={
-              earnedPoints > 0
-                ? `Completed ${difficulty.toUpperCase()} grid • +${earnedPoints} AC added!`
-                : `Completed ${difficulty.toUpperCase()} grid`
-            }
+            title={`Completed (${outcome.mult}x)!`}
+            subtitle={`Entry: ${stake} AC → Returned: ${outcome.payout} AC`}
             stats={[
               { label: 'Moves', value: String(moves) },
               { label: 'Time', value: formatTimeRemaining(elapsedSec) },
-              { label: 'Earned', value: `+${earnedPoints} AC` },
+              { label: 'Payout', value: `${outcome.payout} AC (${outcome.mult}x)` },
             ]}
             onRestart={() => resetGame(difficulty)}
             restartLabel="Play Again"
@@ -226,8 +235,9 @@ export function MemoryMatchPage() {
                 <button
                   key={card.uid}
                   type="button"
+                  disabled={!running && !canAfford}
                   onClick={() => handleFlip(idx)}
-                  className={`aspect-square rounded-2xl border-2 text-3xl sm:text-4xl flex items-center justify-center transition-all duration-200 select-none cursor-pointer ${
+                  className={`aspect-square rounded-2xl border-2 text-3xl sm:text-4xl flex items-center justify-center transition-all duration-200 select-none cursor-pointer disabled:opacity-45 ${
                     card.matched
                       ? 'border-emerald-400/60 bg-emerald-500/15 scale-95'
                       : isMismatch
@@ -249,9 +259,9 @@ export function MemoryMatchPage() {
         open={showRules}
         title="Memory Match"
         rules={[
-          'Choose Easy (+15 AC), Medium (+20 AC), or Hard (+25 AC).',
-          'Tap two cards to flip them over. Matching pairs stay revealed.',
-          'Up to 10 rewarded completions per UTC day.',
+          'Select your AC entry amount before flipping the first card.',
+          'Easy (≤8 moves) pays 2x • Medium (≤12 moves) pays 2.5x • Hard (≤16 moves) pays 3x.',
+          'Finishing over the move target returns 1x (break even).',
         ]}
         onClose={() => setShowRules(false)}
       />

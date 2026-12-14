@@ -1,6 +1,7 @@
 import type { DbRound, DbSelection, GameType } from '../types';
 import {
   computeRoundCommitment,
+  getPredictionMultiplier,
   isPredictionCorrect,
   isValidSelectionOption,
   mapNumberToColour,
@@ -112,12 +113,14 @@ export async function finalizeRoundById(db: D1Database, roundId: string, rewardP
 
   for (const sel of selections.results || []) {
     const correct = isPredictionCorrect(round.game_type, sel.selected_option, resultNumber);
-    const points = correct ? rewardPointsPerWin : 0;
+    const multiplier = getPredictionMultiplier(round.game_type, sel.selected_option, resultNumber);
+    const stake = sel.stake_amount > 0 ? sel.stake_amount : rewardPointsPerWin;
+    const points = correct ? Math.round(stake * multiplier) : 0;
 
     statements.push(
       db
-        .prepare('UPDATE game_selections SET is_correct = ?, awarded_points = ? WHERE id = ?')
-        .bind(correct ? 1 : 0, points, sel.id)
+        .prepare('UPDATE game_selections SET is_correct = ?, multiplier = ?, awarded_points = ? WHERE id = ?')
+        .bind(correct ? 1 : 0, multiplier, points, sel.id)
     );
 
     if (correct) {
@@ -295,8 +298,14 @@ export async function submitUserSelection(
   db: D1Database,
   userId: string,
   roundId: string,
-  selectedOption: string
-): Promise<{ selection: DbSelection; round: DbRound } | { error: string; status: number }> {
+  selectedOption: string,
+  stakeAmount = 10
+): Promise<{ selection: DbSelection; round: DbRound; newBalance: number } | { error: string; status: number }> {
+  const stake = Math.round(Number(stakeAmount));
+  if (!Number.isFinite(stake) || stake < 5 || stake > 5000) {
+    return { error: 'Entry amount must be between 5 and 5000 AC.', status: 400 };
+  }
+
   const round = await db
     .prepare('SELECT * FROM game_rounds WHERE id = ?')
     .bind(roundId)
@@ -335,25 +344,37 @@ export async function submitUserSelection(
     return { error: 'You have already submitted a prediction for this round.', status: 409 };
   }
 
+  // Atomic balance deduction
+  const deductRes = await db
+    .prepare('UPDATE users SET total_score = total_score - ? WHERE id = ? AND total_score >= ?')
+    .bind(stake, userId, stake)
+    .run();
+
+  if (!deductRes.meta?.changes || deductRes.meta.changes === 0) {
+    return { error: `Insufficient AC balance. Need ${stake} AC to enter.`, status: 400 };
+  }
+
   const selectionId = crypto.randomUUID();
   const createdAt = nowIso();
 
   try {
     await db
       .prepare(
-        `INSERT INTO game_selections (id, round_id, user_id, selected_option, awarded_points, created_at)
-         VALUES (?, ?, ?, ?, 0, ?)`
+        `INSERT INTO game_selections (id, round_id, user_id, selected_option, stake_amount, multiplier, awarded_points, created_at)
+         VALUES (?, ?, ?, ?, ?, 0, 0, ?)`
       )
-      .bind(selectionId, roundId, userId, normalized, createdAt)
+      .bind(selectionId, roundId, userId, normalized, stake, createdAt)
       .run();
   } catch {
+    // Refund on duplicate/constraint error
+    await db.prepare('UPDATE users SET total_score = total_score + ? WHERE id = ?').bind(stake, userId).run();
     return { error: 'Duplicate selection rejected.', status: 409 };
   }
 
-  const inserted = await db
-    .prepare('SELECT * FROM game_selections WHERE id = ?')
-    .bind(selectionId)
-    .first<DbSelection>();
+  const [inserted, userRow] = await Promise.all([
+    db.prepare('SELECT * FROM game_selections WHERE id = ?').bind(selectionId).first<DbSelection>(),
+    db.prepare('SELECT total_score FROM users WHERE id = ?').bind(userId).first<{ total_score: number }>(),
+  ]);
 
-  return { selection: inserted!, round: freshRound };
+  return { selection: inserted!, round: freshRound, newBalance: userRow?.total_score ?? 0 };
 }

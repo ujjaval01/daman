@@ -18,6 +18,8 @@ function serializeSelection(s: DbSelection & { game_type?: string; result_number
     roundId: s.round_id,
     gameType: s.game_type || 'colour',
     selectedOption: s.selected_option,
+    stakeAmount: s.stake_amount ?? 10,
+    multiplier: s.multiplier ?? 0,
     awardedPoints: s.awarded_points,
     isCorrect: s.is_correct === null ? null : s.is_correct === 1,
     resultNumber: s.result_number ?? null,
@@ -150,10 +152,11 @@ export async function handleRoundRoutes(
     }
 
     const roundId = decodeURIComponent(selectionMatch[1]);
-    const body = await request.json().catch(() => null) as { selectedOption?: string } | null;
+    const body = await request.json().catch(() => null) as { selectedOption?: string; stakeAmount?: number } | null;
     const selectedOption = body?.selectedOption || '';
+    const stakeAmount = body?.stakeAmount ?? 10;
 
-    const result = await submitUserSelection(env.DB, auth.user.id, roundId, selectedOption);
+    const result = await submitUserSelection(env.DB, auth.user.id, roundId, selectedOption, stakeAmount);
     if ('error' in result) {
       return errorResponse(result.error, result.status);
     }
@@ -161,6 +164,7 @@ export async function handleRoundRoutes(
     return jsonResponse({
       selection: serializeSelection({ ...result.selection, game_type: result.round.game_type }),
       round: serializeRound(result.round),
+      newBalance: result.newBalance,
     });
   }
 

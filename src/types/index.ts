@@ -58,6 +58,8 @@ export interface GameSelection {
   roundId: string;
   gameType: GameType;
   selectedOption: string;
+  stakeAmount?: number;
+  multiplier?: number;
   awardedPoints: number;
   isCorrect: boolean | null;
   resultNumber?: number | null;

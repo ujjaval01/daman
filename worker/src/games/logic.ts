@@ -43,10 +43,23 @@ export function isPredictionCorrect(
   return false;
 }
 
-export async function computeRoundCommitment(
+export function computeRoundCommitment(
   roundId: string,
   seed: string,
   resultNumber: number
 ): Promise<string> {
   return sha256Hex(`${roundId}:${seed}:${resultNumber}`);
+}
+
+export function getPredictionMultiplier(
+  gameType: GameType,
+  selectedOption: string,
+  resultNumber: number
+): number {
+  if (!isPredictionCorrect(gameType, selectedOption, resultNumber)) {
+    return 0;
+  }
+  if (gameType === 'number') return 9;
+  if (gameType === 'colour' && selectedOption.trim().toLowerCase() === 'violet') return 4;
+  return 2;
 }

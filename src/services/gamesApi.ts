@@ -3,7 +3,6 @@ import { useAuthStore } from '../store/useAuthStore';
 import type {
   DiceParity,
   DiceRange,
-  LuckyDrawRound,
   LuckySpinSegment,
   MemoryDifficulty,
   PuzzleSize,
@@ -38,14 +37,14 @@ function syncBalance(newBalance?: number) {
 }
 
 export const LUCKY_SPIN_SEGMENTS: LuckySpinSegment[] = [
-  { id: 'seg-1', label: '10 AC', points: 10, color: '#F43F5E' },
-  { id: 'seg-2', label: '25 AC', points: 25, color: '#8B5CF6' },
-  { id: 'seg-3', label: '5 AC', points: 5, color: '#10B981' },
-  { id: 'seg-4', label: '50 AC', points: 50, color: '#F59E0B' },
-  { id: 'seg-5', label: '15 AC', points: 15, color: '#0EA5E9' },
-  { id: 'seg-6', label: '20 AC', points: 20, color: '#EC4899' },
-  { id: 'seg-7', label: '30 AC', points: 30, color: '#14B8A6' },
-  { id: 'seg-8', label: 'Try Again', points: 0, color: '#475569' },
+  { id: 'seg-1', label: '0x', points: 0, color: '#475569' },
+  { id: 'seg-2', label: '1.5x', points: 1.5, color: '#8B5CF6' },
+  { id: 'seg-3', label: '0.5x', points: 0.5, color: '#0EA5E9' },
+  { id: 'seg-4', label: '5x', points: 5, color: '#F59E0B' },
+  { id: 'seg-5', label: '1x', points: 1, color: '#10B981' },
+  { id: 'seg-6', label: '2x', points: 2, color: '#EC4899' },
+  { id: 'seg-7', label: '3x', points: 3, color: '#14B8A6' },
+  { id: 'seg-8', label: '0x', points: 0, color: '#334155' },
 ];
 
 const HIGH_SCORE_KEY = 'chromix_local_high_scores';
@@ -64,13 +63,15 @@ export function saveLocalHighScore(gameId: string, label: string) {
     current[gameId] = label;
     localStorage.setItem(HIGH_SCORE_KEY, JSON.stringify(current));
   } catch {
-    // Ignore storage limits
+    // Ignore
   }
 }
 
 export interface LiveSpinRecord {
   id: string;
   label: string;
+  stakeAmount: number;
+  multiplier: number;
   pointsAwarded: number;
   createdAt: string;
 }
@@ -79,6 +80,8 @@ export interface LiveScratchRecord {
   id: string;
   symbol: string;
   prizeLabel: string;
+  stakeAmount: number;
+  multiplier: number;
   pointsAwarded: number;
   createdAt: string;
 }
@@ -88,6 +91,8 @@ export interface LiveDrawEntry {
   drawId: string;
   ticketNumber: string;
   status: 'joined' | 'won' | 'completed';
+  stakeAmount: number;
+  multiplier: number;
   pointsAwarded: number;
   createdAt: string;
 }
@@ -98,6 +103,8 @@ export interface LiveDiceRecord {
   selectedParity: DiceParity | null;
   selectedRange: DiceRange | null;
   matched: boolean;
+  stakeAmount: number;
+  multiplier: number;
   pointsAwarded: number;
   createdAt: string;
 }
@@ -105,7 +112,9 @@ export interface LiveDiceRecord {
 export interface LiveReactionAttempt {
   id: string;
   reactionMs: number;
-  rating: 'Lightning' | 'Fast' | 'Steady' | 'Warmup';
+  rating: string;
+  stakeAmount: number;
+  multiplier: number;
   pointsAwarded: number;
   createdAt: string;
 }
@@ -113,60 +122,56 @@ export interface LiveReactionAttempt {
 export const gamesApi = {
   // 1. Lucky Spin
   async getLuckySpinStatus() {
-    return arcadeFetch<{
-      spinsUsedToday: number;
-      dailyLimit: number;
-      spinsRemaining: number;
-      history: LiveSpinRecord[];
-    }>('/arcade/lucky-spin/status');
+    return arcadeFetch<{ history: LiveSpinRecord[] }>('/arcade/lucky-spin/status');
   },
 
-  async spinWheel() {
+  async spinWheel(stakeAmount: number) {
     const res = await arcadeFetch<{
       index: number;
-      segment: { id: string; label: string; points: number };
+      segment: { id: string; label: string; multiplier: number };
       record: LiveSpinRecord;
-      spinsRemaining: number;
       newBalance: number;
-    }>('/arcade/lucky-spin/spin', { method: 'POST' });
+    }>('/arcade/lucky-spin/spin', {
+      method: 'POST',
+      body: JSON.stringify({ stakeAmount }),
+    });
     syncBalance(res.newBalance);
     return res;
   },
 
   // 2. Scratch Card
   async getScratchCardStatus() {
-    return arcadeFetch<{
-      cardsUsedToday: number;
-      dailyLimit: number;
-      cardsRemaining: number;
-      history: LiveScratchRecord[];
-    }>('/arcade/scratch-card/status');
+    return arcadeFetch<{ history: LiveScratchRecord[] }>('/arcade/scratch-card/status');
   },
 
-  async revealScratchCard() {
+  async revealScratchCard(stakeAmount: number) {
     const res = await arcadeFetch<{
       record: LiveScratchRecord;
-      cardsRemaining: number;
       newBalance: number;
-    }>('/arcade/scratch-card/reveal', { method: 'POST' });
+    }>('/arcade/scratch-card/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ stakeAmount }),
+    });
     syncBalance(res.newBalance);
     return res;
   },
 
-  // 3. Free Lucky Draw
+  // 3. Lucky Draw (Instant 5x Ticket Draw)
   async getLuckyDrawCurrent() {
-    return arcadeFetch<{
-      draw: LuckyDrawRound;
-      userEntry: LiveDrawEntry | null;
-      history: LiveDrawEntry[];
-    }>('/arcade/lucky-draw/current');
+    return arcadeFetch<{ history: LiveDrawEntry[] }>('/arcade/lucky-draw/current');
   },
 
-  async joinLuckyDraw(ticketNumber: string) {
-    return arcadeFetch<{ entry: LiveDrawEntry }>('/arcade/lucky-draw/join', {
+  async joinLuckyDraw(ticketNumber: string, stakeAmount: number) {
+    const res = await arcadeFetch<{
+      winningTicket: string;
+      entry: LiveDrawEntry;
+      newBalance: number;
+    }>('/arcade/lucky-draw/join', {
       method: 'POST',
-      body: JSON.stringify({ ticketNumber }),
+      body: JSON.stringify({ ticketNumber, stakeAmount }),
     });
+    syncBalance(res.newBalance);
+    return res;
   },
 
   // 4. Dice Prediction
@@ -174,12 +179,12 @@ export const gamesApi = {
     return arcadeFetch<{ history: LiveDiceRecord[] }>('/arcade/dice/history');
   },
 
-  async rollDice(parity: DiceParity | null, range: DiceRange | null) {
+  async rollDice(parity: DiceParity | null, range: DiceRange | null, stakeAmount: number) {
     const res = await arcadeFetch<{ record: LiveDiceRecord; newBalance: number }>(
       '/arcade/dice/roll',
       {
         method: 'POST',
-        body: JSON.stringify({ parity, range }),
+        body: JSON.stringify({ parity, range, stakeAmount }),
       }
     );
     syncBalance(res.newBalance);
@@ -195,12 +200,12 @@ export const gamesApi = {
     }>('/arcade/reaction/history');
   },
 
-  async submitReactionAttempt(reactionMs: number) {
+  async submitReactionAttempt(reactionMs: number, stakeAmount: number, early = false) {
     const res = await arcadeFetch<{ attempt: LiveReactionAttempt; newBalance: number }>(
       '/arcade/reaction/submit',
       {
         method: 'POST',
-        body: JSON.stringify({ reactionMs }),
+        body: JSON.stringify({ reactionMs, stakeAmount, early }),
       }
     );
     syncBalance(res.newBalance);
@@ -212,14 +217,20 @@ export const gamesApi = {
     return arcadeFetch<{ bestMoves: number | null }>('/arcade/memory-match/history');
   },
 
-  async completeMemoryMatch(difficulty: MemoryDifficulty, moves: number, elapsedSec: number) {
-    const res = await arcadeFetch<{ pointsAwarded: number; newBalance: number }>(
-      '/arcade/memory-match/complete',
-      {
-        method: 'POST',
-        body: JSON.stringify({ difficulty, moves, elapsedSec }),
-      }
-    );
+  async completeMemoryMatch(
+    difficulty: MemoryDifficulty,
+    moves: number,
+    elapsedSec: number,
+    stakeAmount: number
+  ) {
+    const res = await arcadeFetch<{
+      multiplier: number;
+      pointsAwarded: number;
+      newBalance: number;
+    }>('/arcade/memory-match/complete', {
+      method: 'POST',
+      body: JSON.stringify({ difficulty, moves, elapsedSec, stakeAmount }),
+    });
     syncBalance(res.newBalance);
     return res;
   },
@@ -229,14 +240,20 @@ export const gamesApi = {
     return arcadeFetch<{ bestTimeSec: number | null }>('/arcade/number-puzzle/history');
   },
 
-  async completePuzzle(gridSize: PuzzleSize, moves: number, elapsedSec: number) {
-    const res = await arcadeFetch<{ pointsAwarded: number; newBalance: number }>(
-      '/arcade/number-puzzle/complete',
-      {
-        method: 'POST',
-        body: JSON.stringify({ gridSize, moves, elapsedSec }),
-      }
-    );
+  async completePuzzle(
+    gridSize: PuzzleSize,
+    moves: number,
+    elapsedSec: number,
+    stakeAmount: number
+  ) {
+    const res = await arcadeFetch<{
+      multiplier: number;
+      pointsAwarded: number;
+      newBalance: number;
+    }>('/arcade/number-puzzle/complete', {
+      method: 'POST',
+      body: JSON.stringify({ gridSize, moves, elapsedSec, stakeAmount }),
+    });
     syncBalance(res.newBalance);
     return res;
   },

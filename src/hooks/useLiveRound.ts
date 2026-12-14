@@ -16,7 +16,7 @@ interface UseLiveRoundResult {
   isOffline: boolean;
   error: string | null;
   lastFinalizedRound: GameRound | null;
-  submitSelection: (option: string) => Promise<void>;
+  submitSelection: (option: string, stakeAmount?: number) => Promise<void>;
   refreshNow: () => Promise<void>;
 }
 
@@ -36,6 +36,7 @@ export function useLiveRound(gameType: GameType): UseLiveRoundResult {
 
   const prevRoundIdRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
+  const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
 
   const fetchCurrent = useCallback(async () => {
@@ -120,15 +121,18 @@ export function useLiveRound(gameType: GameType): UseLiveRoundResult {
     Boolean(round) && round?.status === 'open' && secondsToDeadline > 0 && !userSelection;
 
   const submitSelection = useCallback(
-    async (option: string) => {
+    async (option: string, stakeAmount = 10) => {
       if (!round || submittingRef.current || userSelection) return;
       submittingRef.current = true;
       setIsSubmitting(true);
       setError(null);
       try {
-        const res = await api.submitSelection(round.id, option);
+        const res = await api.submitSelection(round.id, option, stakeAmount);
         setUserSelection(res.selection);
         setRound(res.round);
+        if (typeof res.newBalance === 'number' && user) {
+          setUser({ ...user, totalScore: res.newBalance });
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to submit prediction');
         throw err;
@@ -137,7 +141,7 @@ export function useLiveRound(gameType: GameType): UseLiveRoundResult {
         setIsSubmitting(false);
       }
     },
-    [round, userSelection]
+    [round, userSelection, user, setUser]
   );
 
   return {

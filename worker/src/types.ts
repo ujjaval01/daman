@@ -51,6 +51,8 @@ export interface DbSelection {
   round_id: string;
   user_id: string;
   selected_option: string;
+  stake_amount: number;
+  multiplier: number;
   awarded_points: number;
   is_correct: number | null;
   created_at: string;

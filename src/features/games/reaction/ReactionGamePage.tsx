@@ -5,6 +5,7 @@ import { GameBalanceCard } from '../../../components/games/GameBalanceCard';
 import { GameHeader } from '../../../components/games/GameHeader';
 import { GameHistoryList, type HistoryItem } from '../../../components/games/GameHistoryList';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
+import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameStatisticsCard } from '../../../components/games/GameStatisticsCard';
 import { gamesApi, saveLocalHighScore, type LiveReactionAttempt } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -18,10 +19,11 @@ export function ReactionGamePage() {
   const user = useAuthStore((s) => s.user);
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
 
+  const [stake, setStake] = useState(10);
   const [phase, setPhase] = useState<Phase>('idle');
   const [countdown, setCountdown] = useState(3);
   const [lastMs, setLastMs] = useState<number | null>(null);
-  const [lastReward, setLastReward] = useState<number>(0);
+  const [lastOutcome, setLastOutcome] = useState<{ mult: number; payout: number } | null>(null);
   const [bestMs, setBestMs] = useState<number | null>(null);
   const [avgMs, setAvgMs] = useState<number | null>(null);
   const [attempts, setAttempts] = useState<LiveReactionAttempt[]>([]);
@@ -48,10 +50,14 @@ export function ReactionGamePage() {
     return () => clearTimers();
   }, []);
 
+  const canAfford = Boolean(user && stake <= user.totalScore);
+
   const startChallenge = () => {
+    if (!canAfford) return;
     clearTimers();
     soundEngine.playClick(soundEnabled);
     setCountdown(3);
+    setLastOutcome(null);
     setPhase('countdown');
 
     let count = 3;
@@ -75,6 +81,13 @@ export function ReactionGamePage() {
     if (phase === 'waiting' || phase === 'countdown') {
       clearTimers();
       setPhase('early');
+      try {
+        const res = await gamesApi.submitReactionAttempt(0, stake, true);
+        setLastOutcome({ mult: res.attempt.multiplier, payout: res.attempt.pointsAwarded });
+        setAttempts((prev) => [res.attempt, ...prev].slice(0, 15));
+      } catch {
+        // Ignore
+      }
       return;
     }
 
@@ -84,20 +97,23 @@ export function ReactionGamePage() {
 
       setLastMs(reactionMs);
       setPhase('result');
-      soundEngine.playWin(soundEnabled);
 
       try {
-        const res = await gamesApi.submitReactionAttempt(reactionMs);
-        setLastReward(res.attempt.pointsAwarded);
+        const res = await gamesApi.submitReactionAttempt(reactionMs, stake, false);
+        setLastOutcome({ mult: res.attempt.multiplier, payout: res.attempt.pointsAwarded });
+        if (res.attempt.multiplier > 1) {
+          soundEngine.playWin(soundEnabled);
+        }
         setAttempts((prev) => {
           const next = [res.attempt, ...prev].slice(0, 15);
-          const nextBest = Math.min(...next.map((a) => a.reactionMs));
-          const nextAvg = Math.round(
-            next.reduce((sum, a) => sum + a.reactionMs, 0) / next.length
-          );
-          setBestMs(nextBest);
-          setAvgMs(nextAvg);
-          saveLocalHighScore('reaction', `${nextBest} ms`);
+          const valid = next.filter((a) => a.reactionMs > 0);
+          if (valid.length > 0) {
+            const nextBest = Math.min(...valid.map((a) => a.reactionMs));
+            const nextAvg = Math.round(valid.reduce((sum, a) => sum + a.reactionMs, 0) / valid.length);
+            setBestMs(nextBest);
+            setAvgMs(nextAvg);
+            saveLocalHighScore('reaction', `${nextBest} ms`);
+          }
           return next;
         });
       } catch {
@@ -108,10 +124,10 @@ export function ReactionGamePage() {
 
   const historyItems: HistoryItem[] = attempts.map((a) => ({
     id: a.id,
-    primary: `${a.reactionMs} ms (${a.rating})`,
+    primary: a.reactionMs > 0 ? `${a.reactionMs} ms • Entry ${a.stakeAmount} AC` : `Early Tap • Entry ${a.stakeAmount} AC`,
     secondary: formatDateTime(a.createdAt),
-    badge: a.pointsAwarded > 0 ? `+${a.pointsAwarded} AC` : a.rating,
-    badgeTone: a.pointsAwarded > 0 ? 'win' : 'neutral',
+    badge: a.pointsAwarded > 0 ? `+${a.pointsAwarded} AC (${a.multiplier}x)` : '0 AC (0x)',
+    badgeTone: a.multiplier > 1 ? 'win' : a.multiplier === 0 ? 'loss' : 'neutral',
   }));
 
   const areaClasses = {
@@ -123,17 +139,28 @@ export function ReactionGamePage() {
     result: 'from-violet-500/20 to-slate-900 border-violet-400/40',
   }[phase];
 
+  const isPlaying = phase === 'countdown' || phase === 'waiting' || phase === 'ready';
+
   return (
     <Layout>
       <div className="space-y-6 max-w-3xl mx-auto">
         <GameHeader
           title="Reaction Challenge"
-          subtitle="Tap the moment the signal flashes green — earn +5 AC for fast reflexes (<450ms)"
+          subtitle="Stake AC & react fast: <220ms = 3x • <320ms = 2x • <450ms = 1x • Slow/Early = 0x"
           category="Skill Games"
           onOpenInstructions={() => setShowRules(true)}
         />
 
         {user && <GameBalanceCard balance={user.totalScore} />}
+        {user && (
+          <GameStakeSelector
+            stake={stake}
+            onChange={setStake}
+            balance={user.totalScore}
+            disabled={isPlaying}
+            multiplierHint="<220ms: 3x • <320ms: 2x • <450ms: 1x • >=450ms: 0x"
+          />
+        )}
 
         <GameStatisticsCard
           stats={[
@@ -147,12 +174,12 @@ export function ReactionGamePage() {
         <div
           role="button"
           tabIndex={0}
-          onClick={phase === 'idle' || phase === 'result' || phase === 'early' ? undefined : handleTapArea}
+          onClick={isPlaying ? handleTapArea : undefined}
           onKeyDown={(e) => {
-            if (e.key === ' ' || e.key === 'Enter') handleTapArea();
+            if (isPlaying && (e.key === ' ' || e.key === 'Enter')) handleTapArea();
           }}
           className={`rounded-3xl border-2 bg-gradient-to-br p-8 sm:p-12 text-center select-none transition-all min-h-[260px] flex flex-col items-center justify-center gap-4 ${areaClasses} ${
-            phase === 'waiting' || phase === 'ready' || phase === 'countdown' ? 'cursor-pointer' : ''
+            isPlaying ? 'cursor-pointer' : ''
           }`}
         >
           {phase === 'idle' && (
@@ -161,15 +188,16 @@ export function ReactionGamePage() {
               <div>
                 <h2 className="text-xl font-extrabold text-white">Ready to Test Your Reflexes?</h2>
                 <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                  Press Start, wait for the green flash, and tap as fast as you can.
+                  Entry: {stake} AC. Tap the instant the pad turns green!
                 </p>
               </div>
               <button
                 type="button"
+                disabled={!canAfford}
                 onClick={startChallenge}
-                className="rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 px-8 py-3 text-sm font-extrabold text-slate-950 shadow-lg hover:brightness-110 cursor-pointer"
+                className="rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 px-8 py-3 text-sm font-extrabold text-slate-950 shadow-lg hover:brightness-110 disabled:opacity-45 cursor-pointer"
               >
-                Start Challenge
+                Start for {stake} AC
               </button>
             </>
           )}
@@ -184,7 +212,7 @@ export function ReactionGamePage() {
           {phase === 'waiting' && (
             <div className="space-y-2">
               <p className="text-2xl font-extrabold text-rose-200">WAIT FOR GREEN...</p>
-              <p className="text-xs text-rose-300/80">Do not tap early!</p>
+              <p className="text-xs text-rose-300/80">Early tap = 0x loss!</p>
             </div>
           )}
 
@@ -198,16 +226,17 @@ export function ReactionGamePage() {
 
           {phase === 'early' && (
             <div className="space-y-4">
-              <p className="text-xl font-extrabold text-rose-300">Too Early!</p>
+              <p className="text-xl font-extrabold text-rose-300">Too Early! (0x)</p>
               <p className="text-xs text-slate-300">
-                Early taps are not recorded. Wait until the pad turns green.
+                Early taps forfeit the {stake} AC entry.
               </p>
               <button
                 type="button"
+                disabled={!canAfford}
                 onClick={startChallenge}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-bold text-slate-950 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-45 cursor-pointer"
               >
-                <RotateCcw className="h-4 w-4" /> Try Again
+                <RotateCcw className="h-4 w-4" /> Try Again ({stake} AC)
               </button>
             </div>
           )}
@@ -215,15 +244,18 @@ export function ReactionGamePage() {
           {phase === 'result' && lastMs !== null && (
             <div className="space-y-4">
               <p className="text-xs font-bold uppercase tracking-wider text-violet-300">
-                Reaction Time {lastReward > 0 ? `• +${lastReward} AC Earned` : ''}
+                {lastOutcome
+                  ? `${lastOutcome.mult}x Multiplier • Returned ${lastOutcome.payout} AC`
+                  : 'Reaction Time'}
               </p>
               <p className="font-mono text-5xl font-extrabold text-amber-300">{lastMs} ms</p>
               <button
                 type="button"
+                disabled={!canAfford}
                 onClick={startChallenge}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-6 py-2.5 text-sm font-extrabold text-slate-950 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-6 py-2.5 text-sm font-extrabold text-slate-950 disabled:opacity-45 cursor-pointer"
               >
-                <RotateCcw className="h-4 w-4" /> Another Attempt
+                <RotateCcw className="h-4 w-4" /> Play Again ({stake} AC)
               </button>
             </div>
           )}
@@ -240,9 +272,8 @@ export function ReactionGamePage() {
         open={showRules}
         title="Reaction Challenge"
         rules={[
-          'Press Start and wait through the 3-second ready countdown.',
-          'Tapping early cancels the attempt.',
-          'React under 450ms to earn +5 AC (up to 10 rewarded runs per day).',
+          'Choose your AC entry before starting.',
+          '< 220ms pays 3x • < 320ms pays 2x • < 450ms pays 1x • >= 450ms or early tap pays 0x.',
         ]}
         onClose={() => setShowRules(false)}
       />

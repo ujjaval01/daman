@@ -139,12 +139,12 @@ export const api = {
     );
   },
 
-  submitSelection: (roundId: string, selectedOption: string) =>
-    request<{ selection: GameSelection; round: GameRound }>(
+  submitSelection: (roundId: string, selectedOption: string, stakeAmount = 10) =>
+    request<{ selection: GameSelection; round: GameRound; newBalance?: number }>(
       `/rounds/${encodeURIComponent(roundId)}/selection`,
       {
         method: 'POST',
-        body: JSON.stringify({ selectedOption }),
+        body: JSON.stringify({ selectedOption, stakeAmount }),
       }
     ),
 

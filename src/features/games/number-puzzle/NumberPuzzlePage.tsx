@@ -6,6 +6,7 @@ import { GameCompletionCard } from '../../../components/games/GameCompletionCard
 import { GameDifficultySelector } from '../../../components/games/GameDifficultySelector';
 import { GameHeader } from '../../../components/games/GameHeader';
 import { GameInstructionsModal } from '../../../components/games/GameInstructionsModal';
+import { GameStakeSelector } from '../../../components/games/GameStakeSelector';
 import { GameTimer } from '../../../components/games/GameTimer';
 import { gamesApi, saveLocalHighScore } from '../../../services/gamesApi';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -19,6 +20,7 @@ export function NumberPuzzlePage() {
   const user = useAuthStore((s) => s.user);
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
 
+  const [stake, setStake] = useState(10);
   const [size, setSize] = useState<PuzzleSize>(3);
   const [tiles, setTiles] = useState<number[]>(() => generateSolvableBoard(3));
   const [moves, setMoves] = useState(0);
@@ -26,8 +28,10 @@ export function NumberPuzzlePage() {
   const [running, setRunning] = useState(false);
   const [solved, setSolved] = useState(false);
   const [bestTimeSec, setBestTimeSec] = useState<number | null>(null);
-  const [earnedPoints, setEarnedPoints] = useState(0);
+  const [outcome, setOutcome] = useState<{ mult: number; payout: number }>({ mult: 0, payout: 0 });
   const [showRules, setShowRules] = useState(false);
+
+  const canAfford = Boolean(user && stake <= user.totalScore);
 
   useEffect(() => {
     gamesApi
@@ -45,7 +49,7 @@ export function NumberPuzzlePage() {
     setElapsedSec(0);
     setRunning(false);
     setSolved(false);
-    setEarnedPoints(0);
+    setOutcome({ mult: 0, payout: 0 });
   }, []);
 
   useEffect(() => {
@@ -55,7 +59,7 @@ export function NumberPuzzlePage() {
   }, [running, solved]);
 
   const handleTileClick = async (index: number) => {
-    if (solved) return;
+    if (solved || (!running && !canAfford)) return;
     const emptyIndex = tiles.indexOf(0);
     if (!canMoveTile(index, emptyIndex, size)) return;
 
@@ -75,8 +79,8 @@ export function NumberPuzzlePage() {
       setBestTimeSec((prev) => (prev === null || elapsedSec < prev ? elapsedSec : prev));
       saveLocalHighScore('number-puzzle', formatTimeRemaining(elapsedSec));
       try {
-        const res = await gamesApi.completePuzzle(size, nextMoves, elapsedSec);
-        setEarnedPoints(res.pointsAwarded);
+        const res = await gamesApi.completePuzzle(size, nextMoves, elapsedSec, stake);
+        setOutcome({ mult: res.multiplier, payout: res.pointsAwarded });
       } catch {
         // Non-fatal
       }
@@ -88,20 +92,30 @@ export function NumberPuzzlePage() {
       <div className="space-y-6 max-w-2xl mx-auto">
         <GameHeader
           title="Number Puzzle"
-          subtitle="Solve 3×3 (+20 AC) or 4×4 (+35 AC) sliding boards"
+          subtitle="Beat the clock: 3×3 (≤60s = 2x) • 4×4 (≤150s = 3x)"
           category="Puzzle Games"
           onOpenInstructions={() => setShowRules(true)}
         />
 
         {user && <GameBalanceCard balance={user.totalScore} />}
+        {user && (
+          <GameStakeSelector
+            stake={stake}
+            onChange={setStake}
+            balance={user.totalScore}
+            disabled={running}
+            multiplierHint="Fast solve: 2x–3x • Over time: 1x"
+          />
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <GameDifficultySelector
             selected={size}
             onChange={resetBoard}
+            disabled={running}
             options={[
-              { value: 3, label: '3×3 Grid' },
-              { value: 4, label: '4×4 Grid' },
+              { value: 3, label: '3×3 (≤60s = 2x)' },
+              { value: 4, label: '4×4 (≤150s = 3x)' },
             ]}
           />
 
@@ -131,16 +145,12 @@ export function NumberPuzzlePage() {
 
         {solved ? (
           <GameCompletionCard
-            title="Puzzle Solved!"
-            subtitle={
-              earnedPoints > 0
-                ? `Completed ${size}×${size} puzzle • +${earnedPoints} AC added!`
-                : `Completed ${size}×${size} sliding puzzle`
-            }
+            title={`Puzzle Solved (${outcome.mult}x)!`}
+            subtitle={`Entry: ${stake} AC → Returned: ${outcome.payout} AC`}
             stats={[
               { label: 'Moves', value: String(moves) },
               { label: 'Time', value: formatTimeRemaining(elapsedSec) },
-              { label: 'Earned', value: `+${earnedPoints} AC` },
+              { label: 'Payout', value: `${outcome.payout} AC (${outcome.mult}x)` },
             ]}
             onRestart={() => resetBoard(size)}
             restartLabel="New Puzzle"
@@ -166,8 +176,9 @@ export function NumberPuzzlePage() {
                   <button
                     key={tile}
                     type="button"
+                    disabled={!running && !canAfford}
                     onClick={() => handleTileClick(idx)}
-                    className={`aspect-square rounded-2xl border-2 font-mono text-xl sm:text-2xl font-extrabold flex items-center justify-center transition-all cursor-pointer select-none ${
+                    className={`aspect-square rounded-2xl border-2 font-mono text-xl sm:text-2xl font-extrabold flex items-center justify-center transition-all cursor-pointer select-none disabled:opacity-45 ${
                       inCorrectSpot
                         ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
                         : 'border-slate-700 bg-gradient-to-br from-slate-800 to-slate-900 text-white hover:border-amber-400/60'
@@ -186,9 +197,9 @@ export function NumberPuzzlePage() {
         open={showRules}
         title="Number Puzzle"
         rules={[
-          'Slide tiles adjacent to the empty space into ascending order (1..8 or 1..15).',
-          'Solve 3×3 for +20 AC or 4×4 for +35 AC (up to 10 rewarded completions per day).',
-          'Every generated board is mathematically verified to be solvable.',
+          'Select your AC entry amount before sliding your first tile.',
+          '3×3 solved within 60s pays 2x • 4×4 solved within 150s pays 3x.',
+          'Solving after the target time returns 1x (break even).',
         ]}
         onClose={() => setShowRules(false)}
       />

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Layout } from '../../components/Layout';
 import { ResultBall } from '../../components/ResultBall';
+import { GameStakeSelector } from '../../components/games/GameStakeSelector';
 import { useLiveRound } from '../../hooks/useLiveRound';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
@@ -60,6 +61,7 @@ export function GameShell({ gameType, title, instructions, children }: GameShell
   const [verifyRound, setVerifyRound] = useState<GameRound | null>(null);
   const [verifyResult, setVerifyResult] = useState<boolean | null>(null);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [stake, setStake] = useState(10);
 
   useEffect(() => {
     if (lastFinalizedRound && soundEnabled) {
@@ -69,7 +71,7 @@ export function GameShell({ gameType, title, instructions, children }: GameShell
 
   const handleSelect = async (option: string) => {
     soundEngine.playClick(soundEnabled);
-    await submitSelection(option);
+    await submitSelection(option, stake);
   };
 
   const handleVerify = async (r: GameRound) => {
@@ -273,8 +275,24 @@ export function GameShell({ gameType, title, instructions, children }: GameShell
               </div>
             ) : (
               <>
+                {user && !userSelection && (
+                  <GameStakeSelector
+                    stake={stake}
+                    onChange={setStake}
+                    balance={user.totalScore}
+                    disabled={!isSelectionOpen || isSubmitting}
+                    multiplierHint={
+                      gameType === 'number'
+                        ? '9x on exact digit • 0x on miss'
+                        : gameType === 'colour'
+                        ? '2x Red/Green • 4x Violet • 0x on miss'
+                        : '2x on win • 0x on miss'
+                    }
+                  />
+                )}
+
                 {children({
-                  isSelectionOpen,
+                  isSelectionOpen: isSelectionOpen && (!user || stake <= user.totalScore),
                   isSubmitting,
                   selectedOption: userSelection?.selectedOption || null,
                   onSelect: handleSelect,
@@ -438,7 +456,8 @@ function SubmissionBanner({ selection }: { selection: GameSelection }) {
         <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
         <div>
           <p className="font-bold text-emerald-200">
-            Prediction Locked: <span className="uppercase">{selection.selectedOption}</span>
+            Prediction Locked: <span className="uppercase">{selection.selectedOption}</span> (
+            {selection.stakeAmount || 10} AC)
           </p>
           <p className="text-xs text-emerald-300/80">
             Selection cannot be modified. Wait for the round timer to reveal the official result.

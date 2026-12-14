@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeRoundCommitment,
+  getPredictionMultiplier,
   isPredictionCorrect,
   isValidSelectionOption,
   mapNumberToColour,
@@ -38,6 +39,12 @@ describe('Game Engine Result Mapping & Validation', () => {
 
     expect(isPredictionCorrect('number', '5', 5)).toBe(true);
     expect(isPredictionCorrect('number', '4', 5)).toBe(false);
+
+    expect(getPredictionMultiplier('colour', 'red', 2)).toBe(2);
+    expect(getPredictionMultiplier('colour', 'violet', 5)).toBe(4);
+    expect(getPredictionMultiplier('colour', 'red', 1)).toBe(0);
+    expect(getPredictionMultiplier('big-small', 'big', 7)).toBe(2);
+    expect(getPredictionMultiplier('number', '7', 7)).toBe(9);
   });
 
   it('rejects invalid selection options', () => {
