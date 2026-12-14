@@ -1,7 +1,7 @@
 import type { DbRound, DbUser, Env, GameType } from '../types';
 import { requireAdmin, sanitizeUser } from '../middleware/auth';
 import { getEngineConfig, serializeRound } from '../rounds/engine';
-import { hashPassword, timingSafeEqual } from '../utils/crypto';
+import { hashPassword, sha256Hex, timingSafeEqual } from '../utils/crypto';
 import { getDailyPeriodKey, getWeeklyPeriodKey, nowIso } from '../utils/date';
 import { errorResponse, jsonResponse } from '../utils/http';
 
@@ -12,10 +12,17 @@ async function logAdminAction(
   targetId: string | null,
   details: Record<string, unknown> | null
 ) {
+  const ts = nowIso();
+  const lastLog = await db
+    .prepare(`SELECT commitment_hash FROM admin_audit_logs ORDER BY created_at DESC LIMIT 1`)
+    .first<{ commitment_hash: string | null }>();
+  const parentHash = lastLog?.commitment_hash || 'GENESIS';
+  const commitmentHash = await sha256Hex(`${ts}:${adminId}:${action}:${parentHash}`);
+
   await db
     .prepare(
-      `INSERT INTO admin_audit_logs (id, admin_id, action, target_id, details, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO admin_audit_logs (id, admin_id, action, target_id, details, commitment_hash, parent_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       crypto.randomUUID(),
@@ -23,7 +30,9 @@ async function logAdminAction(
       action,
       targetId,
       details ? JSON.stringify(details) : null,
-      nowIso()
+      commitmentHash,
+      parentHash,
+      ts
     )
     .run();
 }
@@ -368,17 +377,61 @@ export async function handleAdminRoutes(
       return errorResponse('No valid configuration fields provided.', 400);
     }
 
-    await env.DB.batch(
-      updates.map(([k, v]) =>
+    const verRow = await env.DB.prepare(`SELECT COALESCE(MAX(version), 0) as max_ver FROM config_versions`).first<{
+      max_ver: number;
+    }>();
+    const nextVersion = (verRow?.max_ver || 0) + 1;
+
+    await env.DB.batch([
+      ...updates.map(([k, v]) =>
         env.DB.prepare(
           `INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?)
            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
         ).bind(k, v, ts)
-      )
-    );
+      ),
+      env.DB.prepare(
+        `INSERT INTO config_versions (id, version, config_json, changed_by, change_reason, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).bind(
+        crypto.randomUUID(),
+        nextVersion,
+        JSON.stringify(body),
+        admin.id,
+        (body as { changeReason?: string }).changeReason || 'Admin console update',
+        ts
+      ),
+    ]);
 
-    await logAdminAction(env.DB, admin.id, 'CONFIG_UPDATED', null, body);
-    return jsonResponse({ ok: true });
+    await logAdminAction(env.DB, admin.id, 'CONFIG_UPDATED', null, { ...body, version: nextVersion });
+    return jsonResponse({ ok: true, version: nextVersion });
+  }
+
+  if (path === '/api/admin/config/versions' && request.method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT cv.*, u.username as changed_by_username
+       FROM config_versions cv
+       LEFT JOIN users u ON u.id = cv.changed_by
+       ORDER BY cv.version DESC LIMIT 30`
+    ).all<{
+      id: string;
+      version: number;
+      config_json: string;
+      changed_by: string;
+      changed_by_username: string | null;
+      change_reason: string | null;
+      created_at: string;
+    }>();
+
+    return jsonResponse({
+      versions: (rows.results || []).map((v) => ({
+        id: v.id,
+        version: v.version,
+        config: JSON.parse(v.config_json),
+        changedBy: v.changed_by_username || v.changed_by,
+        changeReason: v.change_reason,
+        createdAt: v.created_at,
+      })),
+    });
   }
 
   if (path === '/api/admin/audit-logs' && request.method === 'GET') {

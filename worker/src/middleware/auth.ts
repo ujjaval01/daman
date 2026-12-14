@@ -81,6 +81,7 @@ export function sanitizeUser(u: DbUser) {
     streak: u.streak,
     role: u.role,
     status: u.status,
+    clientSeed: u.client_seed || undefined,
     createdAt: u.created_at,
   };
 }

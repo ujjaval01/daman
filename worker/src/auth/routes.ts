@@ -73,14 +73,15 @@ export async function handleAuthRoutes(
 
     const userId = crypto.randomUUID();
     const passwordHash = await hashPassword(password);
+    const clientSeed = randomHex(16); // 32-char unique player seed
     const createdAt = nowIso();
     const starterCoins = 100;
 
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO users (id, email, password_hash, username, avatar, total_score, role, status, created_at)
-         VALUES (?, ?, ?, ?, 'prism-gold', ?, 'player', 'active', ?)`
-      ).bind(userId, email, passwordHash, username, starterCoins, createdAt),
+        `INSERT INTO users (id, email, password_hash, username, avatar, total_score, role, status, client_seed, created_at)
+         VALUES (?, ?, ?, ?, 'prism-gold', ?, 'player', 'active', ?, ?)`
+      ).bind(userId, email, passwordHash, username, starterCoins, clientSeed, createdAt),
       env.DB.prepare(
         `INSERT INTO score_ledger (id, user_id, transaction_type, points, idempotency_key, created_at)
          VALUES (?, ?, 'starter_bonus', ?, ?, ?)`
@@ -141,6 +142,12 @@ export async function handleAuthRoutes(
 
     if (user.status === 'suspended') {
       return errorResponse('Your account is suspended.', 403, 'ACCOUNT_SUSPENDED');
+    }
+
+    if (!user.client_seed) {
+      const seed = randomHex(16);
+      await env.DB.prepare('UPDATE users SET client_seed = ? WHERE id = ?').bind(seed, user.id).run();
+      user.client_seed = seed;
     }
 
     const token = await signJwt(
@@ -222,6 +229,12 @@ export async function handleAuthRoutes(
     }
     if (user.status === 'suspended') {
       return errorResponse('Your account is suspended.', 403, 'ACCOUNT_SUSPENDED');
+    }
+
+    if (!user.client_seed) {
+      const seed = randomHex(16);
+      await env.DB.prepare('UPDATE users SET client_seed = ? WHERE id = ?').bind(seed, user.id).run();
+      user.client_seed = seed;
     }
 
     const token = await signJwt(
@@ -328,6 +341,11 @@ export async function handleAuthRoutes(
   if (path === '/api/me' && request.method === 'GET') {
     const auth = await authenticateRequest(request, env);
     if ('error' in auth) return auth.error;
+    if (!auth.user.client_seed) {
+      const seed = randomHex(16);
+      await env.DB.prepare('UPDATE users SET client_seed = ? WHERE id = ?').bind(seed, auth.user.id).run();
+      auth.user.client_seed = seed;
+    }
     return jsonResponse({ user: sanitizeUser(auth.user) });
   }
 

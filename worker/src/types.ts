@@ -27,6 +27,7 @@ export interface DbUser {
   streak: number;
   role: UserRole;
   status: UserStatus;
+  client_seed?: string | null;
   created_at: string;
 }
 
